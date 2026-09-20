@@ -619,5 +619,11 @@
     "code_locked_needer": "Code locked after wrong tries. Get a new one and share it again.",
     "new_code": "GET A NEW CODE",
     "code_wrong_default": "Wrong code."
+  },
+  "error_boundary": {
+    "title": "SOMETHING BROKE",
+    "message": "This page crashed. Your data is safe, try again or go back to browsing.",
+    "retry": "TRY AGAIN",
+    "browse": "GO TO BROWSE"
   }
 }
