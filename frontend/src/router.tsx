@@ -12,7 +12,6 @@ import { AuthPage } from "@/pages/Auth"
 import { LandingPage } from "@/pages/Landing"
 import { ProfilePage } from "@/pages/Profile"
 import { SettingsPage } from "@/pages/Settings"
-import { PlaceholderPage } from "@/pages/PlaceholderPage"
 import { NotFoundPage } from "@/pages/NotFound"
 import { Inbox } from "@/pages/Inbox"
 import { Browse } from "@/pages/Browse"
@@ -159,12 +158,6 @@ const matchesRoute = createRoute({
   },
 })
 
-const reportsNewRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/reports/new",
-  component: () => <PlaceholderPage title="Report — coming soon" />,
-})
-
 const verifyRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/verify",
@@ -191,7 +184,6 @@ const routeTree = rootRoute.addChildren([
     settingsRoute,
     myListingsRoute,
     matchesRoute,
-    reportsNewRoute,
     verifyRoute,
     adminRoute,
   ]),

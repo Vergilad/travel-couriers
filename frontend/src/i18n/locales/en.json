@@ -542,7 +542,11 @@
     "reason_ph": "Optional, one line…",
     "id_photo": "ID document",
     "selfie": "Selfie with ID",
-    "dup_flag": "DUPLICATE"
+    "dup_flag": "DUPLICATE",
+    "reports_title": "REPORTS",
+    "reports_empty": "No open reports.",
+    "reports_reviewed": "REVIEWED",
+    "reports_dismiss": "DISMISS"
   },
   "myroutes": {
     "menu": "MY ROUTES",

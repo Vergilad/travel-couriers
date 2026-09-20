@@ -21,6 +21,17 @@ interface QueueItem {
   duplicates: number
 }
 
+interface ReportRow {
+  id: string
+  reporter_name: string
+  target_name: string | null
+  listing_title: string | null
+  reason: string
+  details: string | null
+  status: string
+  created_at: string
+}
+
 function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }).toUpperCase()
 }
@@ -67,6 +78,8 @@ export function AdminPage() {
   const [reason, setReason] = React.useState("")
   const [acting, setActing] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
+  const [triageId, setTriageId] = React.useState<string | null>(null)
+  const [repError, setRepError] = React.useState<string | null>(null)
 
   const { data: queue, isLoading, refetch } = useQuery({
     queryKey: ["admin-queue"],
@@ -81,6 +94,17 @@ export function AdminPage() {
 
   const selected = queue?.find((q) => q.id === selectedId) ?? null
   const { photos, failed: photosFailed } = usePhotos(selected?.id ?? null)
+
+  const { data: reports, isLoading: reportsLoading, refetch: refetchReports } = useQuery({
+    queryKey: ["admin-reports"],
+    queryFn: async () => {
+      const res = await authedFetch("/api/reports?status=open")
+      if (res.status === 403) throw new Error("forbidden")
+      if (!res.ok) throw new Error("reports")
+      return res.json() as Promise<ReportRow[]>
+    },
+    enabled: !!user && user.isAdmin,
+  })
 
   React.useEffect(() => {
     if (!loading && user && !user.isAdmin) navigate({ to: "/browse" })
@@ -116,6 +140,24 @@ export function AdminPage() {
     )
   }
   if (!user.isAdmin) return null
+
+  async function triage(id: string, status: "reviewed" | "dismissed") {
+    if (triageId) return
+    setTriageId(id)
+    setRepError(null)
+    try {
+      const res = await authedFetch(`/api/reports/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      })
+      if (!res.ok) throw new Error("triage")
+      await refetchReports()
+    } catch {
+      setRepError(t("auth.something_went_wrong"))
+    } finally {
+      setTriageId(null)
+    }
+  }
 
   return (
     <div className="manifest">
@@ -246,6 +288,65 @@ export function AdminPage() {
           </div>
         </section>
       )}
+
+      <section className="manifest-field">
+        <h2 className="field-caption" style={{ margin: "0 0 16px" }}>
+          {t("admin.reports_title")}
+        </h2>
+        {reportsLoading || !reports ? (
+          <div aria-hidden="true">
+            <div className="skel" style={{ height: 60 }} />
+          </div>
+        ) : reports.length === 0 ? (
+          <p className="copy ink-dim" style={{ margin: 0 }}>
+            {t("admin.reports_empty")}
+          </p>
+        ) : (
+          <div style={{ display: "grid", gap: 16 }}>
+            {reports.map((r) => (
+              <div key={r.id} style={{ borderTop: "var(--bw) solid var(--line)", paddingTop: 12 }}>
+                <p className="copy" style={{ margin: 0 }}>
+                  {r.reporter_name} → {r.target_name ?? r.listing_title ?? "?"}
+                  {" · "}
+                  <span className="font-label field-dim">{r.reason}</span>
+                </p>
+                {r.details && (
+                  <p className="copy ink-dim" style={{ margin: "6px 0 0", fontSize: "0.85rem" }}>
+                    {r.details}
+                  </p>
+                )}
+                <div style={{ display: "flex", gap: 10, marginTop: 10, flexWrap: "wrap", alignItems: "center" }}>
+                  <span className="font-label field-dim tabular">{shortDate(r.created_at)}</span>
+                  <span style={{ flex: 1 }} />
+                  <button
+                    type="button"
+                    onClick={() => void triage(r.id, "reviewed")}
+                    disabled={triageId !== null}
+                    className="btn btn--plain press"
+                    style={{ padding: "8px 14px" }}
+                  >
+                    {t("admin.reports_reviewed")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void triage(r.id, "dismissed")}
+                    disabled={triageId !== null}
+                    className="btn btn--plain press"
+                    style={{ padding: "8px 14px", borderColor: "var(--destructive)", color: "var(--destructive)" }}
+                  >
+                    {t("admin.reports_dismiss")}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {repError && (
+          <p role="alert" className="copy" style={{ margin: "12px 0 0", color: "var(--destructive)" }}>
+            {repError}
+          </p>
+        )}
+      </section>
 
       <section className="manifest-field">
         <Link to="/browse" className="font-label" style={{ color: "var(--text-muted)", textDecoration: "none" }}>

@@ -141,6 +141,10 @@ class ReportCreate(BaseModel):
         return v
 
 
+class ReportStatusUpdate(BaseModel):
+    status: Literal["reviewed", "dismissed", "open"]
+
+
 class ProfileUpdate(BaseModel):
     display_name: Optional[str] = None
     bio: Optional[str] = None

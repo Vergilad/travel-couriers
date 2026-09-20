@@ -295,7 +295,7 @@ function ReportPanel({
       </div>
 
       <p className="copy ink-dim" style={{ marginTop: 10, maxWidth: "62ch" }}>
-        Reports are reviewed by the Peregri team. We do not mediate financial disputes or
+        Reports are reviewed by the Viactor team. We do not mediate financial disputes or
         guarantee refunds. Please only transact with people you trust.
       </p>
 

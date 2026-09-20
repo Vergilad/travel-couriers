@@ -542,7 +542,11 @@
     "reason_ph": "Необязательно, одна строка…",
     "id_photo": "Документ",
     "selfie": "Селфи с документом",
-    "dup_flag": "ДУБЛИКАТ"
+    "dup_flag": "ДУБЛИКАТ",
+    "reports_title": "ЖАЛОБЫ",
+    "reports_empty": "Открытых жалоб нет.",
+    "reports_reviewed": "РАССМОТРЕНО",
+    "reports_dismiss": "ОТКЛОНИТЬ"
   },
   "myroutes": {
     "menu": "МОИ МАРШРУТЫ",
