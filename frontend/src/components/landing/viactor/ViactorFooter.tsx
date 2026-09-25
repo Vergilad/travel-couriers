@@ -47,13 +47,13 @@ export function ViactorFooter() {
             <p className="font-label" style={{ margin: 0, color: "var(--text-muted)" }}>
               {t("marketing.footer.product")}
             </p>
-            <a href="#how" style={linkStyle}>
-              {t("marketing.nav.how")}
-            </a>
             <Link to="/browse" style={linkStyle}>
               {t("marketing.nav.browse")}
             </Link>
-            <a href="#trust" style={linkStyle}>
+            <a href="/#how-it-works" style={linkStyle}>
+              {t("marketing.nav.how")}
+            </a>
+            <a href="/#safety" style={linkStyle}>
               {t("marketing.nav.trust")}
             </a>
           </nav>
