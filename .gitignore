@@ -22,3 +22,10 @@ MCP/
 # AI session working files (machine-local: agent prompts, handoffs, specs)
 SYSTEM_PROMPT.md
 docs/
+
+# Personal backend reference (machine-local, never commit)
+BACKEND_GUIDE.md
+
+# Agent harness config + restyle reference (machine-local, never commit)
+opencode.json
+frontend/src/pages/VMerge.tsx.later-for-restyle

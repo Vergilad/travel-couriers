@@ -1,16 +1,3 @@
-"""
-Verification router — handles:
-  - GET  /api/verification/status           current user's verification status
-  - POST /api/verification/start-manual     submit ID + selfie for manual review
-  - GET  /api/verification/requests         admin: pending queue
-  - GET  /api/verification/requests/{user_id}/photo  admin: review a photo
-  - POST /api/verification/requests/{user_id}/approve  admin
-  - POST /api/verification/requests/{user_id}/reject   admin
-
-Manual review, no bots: photos wait on our own disk until decision, then are
-deleted. The DB keeps only the submitted name, the ID photo hash (same
-document on two accounts lights up as a duplicate), and who approved.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -31,10 +18,8 @@ DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
 REVIEW_DIR = os.path.join(DATA_DIR, "verification")
 os.makedirs(REVIEW_DIR, exist_ok=True)
 
-# Documents need detail, so the cap is roomier than avatars (2 MB).
 MAX_BYTES = 8 * 1024 * 1024
 ALLOWED_EXT = {"jpg", "jpeg", "png", "webp"}
-PHOTO_KINDS = {"id": "id", "selfie": "selfie"}
 
 
 def _now() -> str:
@@ -55,7 +40,6 @@ def _check_image(name: str, content_type: str | None, data: bytes) -> str:
 
 
 def _photo_path(user_id: str, kind: str) -> str | None:
-    """Stored file for a pending review, or None when already decided."""
     d = _user_dir(user_id)
     if not os.path.isdir(d):
         return None
@@ -73,11 +57,8 @@ class RejectIn(BaseModel):
     reason: str | None = None
 
 
-# ─── User endpoints ───────────────────────────────────────────────────────────
-
 @router.get("/status")
 async def get_verification_status(user=Depends(get_current_user)):
-    """Return the current user's verification status."""
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT identity_verified, verification_method FROM profiles"
@@ -117,8 +98,6 @@ async def start_manual(
     selfie_photo: UploadFile = File(...),
     user=Depends(get_current_user),
 ):
-    """Submit a manual verification request. Photos wait on our disk until an
-    admin decides, then are deleted. Only the name + ID hash stay in the DB."""
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT identity_verified FROM profiles WHERE id = %s", (user.id,)
@@ -133,7 +112,6 @@ async def start_manual(
     selfie_ext = _check_image(selfie_photo.filename or "", selfie_photo.content_type, selfie_bytes)
     id_hash = hashlib.sha256(id_bytes).hexdigest()
 
-    # Fixed names per user: resubmit replaces the waiting photos.
     d = _user_dir(user.id)
     os.makedirs(d, exist_ok=True)
     for stale in os.listdir(d):
@@ -159,13 +137,8 @@ async def start_manual(
     return {"ok": True, "status": "pending"}
 
 
-# ─── Admin endpoints ──────────────────────────────────────────────────────────
-
 @router.get("/requests")
 async def list_requests(admin=Depends(require_admin)):
-    """Pending queue, oldest first. Blind by construction: the response
-    carries request IDs only, never accounts. The submitted name stays
-    because comparing it against the ID document is the review itself."""
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT id, verified_name, submitted_at, id_photo_sha256"
@@ -194,8 +167,6 @@ async def list_requests(admin=Depends(require_admin)):
 
 
 def _pending_user(request_id: str) -> str:
-    """Resolve a pending request to its owner, or 404. The only place a
-    request ID touches an account."""
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT user_id FROM verification_requests WHERE id = %s"
@@ -210,10 +181,9 @@ def _pending_user(request_id: str) -> str:
 
 @router.get("/requests/{request_id}/photo")
 async def review_photo(request_id: str, kind: str = "id", admin=Depends(require_admin)):
-    """Serve one waiting photo to the admin. Nothing here is public."""
-    if kind not in PHOTO_KINDS:
+    if kind not in ("id", "selfie"):
         raise HTTPException(400, "kind must be id or selfie")
-    path = _photo_path(_pending_user(request_id), PHOTO_KINDS[kind])
+    path = _photo_path(_pending_user(request_id), kind)
     if not path:
         raise HTTPException(404, "No waiting photos for this request")
     ext = path.rsplit(".", 1)[-1].lower()

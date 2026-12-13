@@ -8,7 +8,6 @@ from datetime import date
 router = APIRouter()
 
 
-# Саша я решил сделать отдельную функцию для прикрепления профилей гадов к объявлениям, чтобы там не повторяться бльшею
 def attach_owner_profiles(listings: list[dict]) -> list[dict]:
     if not listings:
         return listings
@@ -49,7 +48,6 @@ def attach_owner_profiles(listings: list[dict]) -> list[dict]:
 @router.get("/matches")
 async def get_matches(user=Depends(get_current_user)):
     with get_conn() as conn, conn.cursor() as cur:
-        # 1. Fetch the current user's open listings
         cur.execute(
             "SELECT * FROM listings WHERE owner_id = %s AND status = 'open'",
             (user.id,),
@@ -63,7 +61,6 @@ async def get_matches(user=Depends(get_current_user)):
         for my_listing in my_listings:
             my_kind = my_listing.get("kind")
 
-            # Two sides: carry matches need, need matches carry.
             match_kind = "need" if my_kind == "carry" else "carry"
 
             origin = my_listing.get("origin_city", "")
@@ -73,7 +70,6 @@ async def get_matches(user=Depends(get_current_user)):
             my_date = date.fromisoformat(my_date_str) if my_date_str else None
             my_flex = flexibility_window_days(my_listing.get("date_flexibility"))
 
-            # 2. Fetch candidates with matching route from other users
             cur.execute(
                 "SELECT * FROM listings WHERE status = 'open' AND kind = %s"
                 " AND owner_id <> %s AND origin_city ILIKE %s"
@@ -82,7 +78,6 @@ async def get_matches(user=Depends(get_current_user)):
             )
             candidates = fetchall(cur)
 
-            # 3. Filter by overlapping date windows
             matched = []
             for candidate in candidates:
                 cand_date_str = candidate.get("depart_date")
@@ -122,10 +117,6 @@ async def browse_listings(
     limit: int = 40,
     offset: int = 0,
 ):
-    # Date filtering is applied in Python (not SQL) so that:
-    #   • a listing's flexibility window widens its matchable range, and
-    #   • undated listings (NULL depart_date) still surface under any time
-    #     filter instead of being dropped by a `depart_date >= X` clause.
     where = ["status = %s"]
     params: list = [status]
     if kind:
@@ -144,8 +135,6 @@ async def browse_listings(
         where.append("price <= %s")
         params.append(price_max)
 
-    # Fetch a generous pool so Python-side date filtering + sort don't get
-    # truncated by the page limit before undated listings can surface.
     pool_limit = min(max(limit * 5, limit + 50), 200)
     if order_by not in {"created_at", "depart_date", "price"}:
         order_by = "created_at"
@@ -170,12 +159,8 @@ async def browse_listings(
 
         rows = [r for r in rows if in_window(r)]
 
-    # Sort: dated listings first (newest created_at first), then undated ones
-    # (newest first). ISO timestamps sort lexically, so to get newest-first we
-    # sort ascending on the group flag then reverse-compare created_at via a
-    # two-pass stable sort (Python's sort is stable, so each pass refines).
-    rows.sort(key=lambda r: r.get("created_at") or "", reverse=True)  # newest first
-    rows.sort(key=lambda r: 0 if r.get("depart_date") else 1)         # dated first, stable
+    rows.sort(key=lambda r: r.get("created_at") or "", reverse=True)
+    rows.sort(key=lambda r: 0 if r.get("depart_date") else 1)
 
     page = rows[offset:offset + limit] if offset else rows[:limit]
     return attach_owner_profiles(page)
@@ -199,7 +184,6 @@ async def create_listing(body: ListingCreate, user=Depends(get_current_user)):
     data["owner_id"] = user.id
     data["status"] = "open"
     if data.get("kind") == "carry":
-        # The purchase flag is a need-side detail; never set on carry.
         data["needs_purchase"] = False
 
     data.pop("accepts_multiple", None)

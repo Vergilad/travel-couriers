@@ -1,9 +1,3 @@
-"""Local avatar files. Replaces the Supabase storage bucket.
-
-Upload is authenticated and validated (type + size); reads are public,
-same rule the old bucket policy enforced. Files live under data/ so a
-single compose volume persists them on any host.
-"""
 import os
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from fastapi.staticfiles import StaticFiles
@@ -36,7 +30,6 @@ async def upload_avatar(file: UploadFile = File(...), user=Depends(get_current_u
 
     user_dir = os.path.join(AVATAR_DIR, user.id)
     os.makedirs(user_dir, exist_ok=True)
-    # Fixed name per user: re-upload replaces. Remove a stale other-format file.
     for stale in os.listdir(user_dir):
         if stale.startswith("avatar."):
             os.remove(os.path.join(user_dir, stale))

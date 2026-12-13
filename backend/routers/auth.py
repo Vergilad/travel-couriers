@@ -1,9 +1,3 @@
-"""Auth: dependency + email/password endpoints, all owned by FastAPI.
-
-Tokens: short access JWT (HS256, 15 min) + rotating opaque refresh
-tokens (sha256-hashed in DB, 30 days). Signup creates users + profiles
-rows in one transaction — no DB triggers.
-"""
 import hashlib
 import os
 import re
@@ -64,9 +58,11 @@ def _store_refresh(user_id: str) -> str:
 
 
 def _pair(user_id: str) -> dict:
-    return {"access_token": _access_token(user_id),
-            "refresh_token": _store_refresh(user_id),
-            "token_type": "bearer"}
+    return {
+        "access_token": _access_token(user_id),
+        "refresh_token": _store_refresh(user_id),
+        "token_type": "bearer",
+    }
 
 
 async def get_current_user(authorization: str = Header(None)):
@@ -98,7 +94,6 @@ async def get_optional_user(authorization: str = Header(default=None)):
 
 
 async def require_admin(user=Depends(get_current_user)):
-    """Admin-only gate backed by the user_roles table (grant with psql)."""
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT 1 FROM user_roles WHERE user_id = %s AND role = 'admin'",
@@ -190,8 +185,6 @@ async def signin(body: SigninIn, request: Request):
 
 @router.post("/refresh")
 async def refresh(body: RefreshIn, request: Request):
-    # Wide bucket on purpose: tokens are unguessable, and a 429 here would
-    # read as a dead session to the client. This is DoS cover, not guessing.
     check_rate_limit(request, "refresh", max_hits=30)
     digest = hashlib.sha256((body.refresh_token or "").encode()).hexdigest()
     now = datetime.now(timezone.utc)
@@ -245,11 +238,7 @@ async def change_password(body: PasswordIn, user=Depends(get_current_user)):
 
 @router.delete("/account")
 async def delete_account(user=Depends(get_current_user)):
-    """Self-serve account deletion. Removes the user row (cascades profile,
-    refresh tokens, listings, threads, reviews, reports) plus the rows with
-    no FK back to users (completed_deals snapshots, delivery rows) and the
-    user's files. The other party's copy of a shared deal goes with it:
-    deletion means forgotten, not archived."""
+    """Full wipe. Deletion means forgotten, not archived."""
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             "DELETE FROM completed_deals WHERE user_a = %s OR user_b = %s",

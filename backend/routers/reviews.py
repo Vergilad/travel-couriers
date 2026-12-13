@@ -6,18 +6,10 @@ from error_handlers import handle_db_errors, public_error
 
 router = APIRouter()
 
-# Only the fields the profile/review UIs need. listing_id is intentionally
-# excluded — it's informational only and may be NULL after a deal closes.
 REVIEW_FIELDS = "id, completed_deal_id, reviewer_id, reviewee_id, rating, comment, created_at"
 
 
 def _enrich_reviews(rows: list[dict]) -> list[dict]:
-    """Merge each review with its reviewer's public profile.
-
-    Per the Peregri "backend is the source of truth" rule: the frontend should
-    receive frontend-ready objects, not have to fan out and join profiles itself.
-    Mirrors the listings → profiles enrichment pattern.
-    """
     reviewer_ids = {r["reviewer_id"] for r in rows if r.get("reviewer_id")}
     if not reviewer_ids:
         return rows
@@ -37,15 +29,9 @@ def _enrich_reviews(rows: list[dict]) -> list[dict]:
     return rows
 
 
-# IMPORTANT: this must be declared BEFORE the `/{user_id}` route, otherwise
-# FastAPI matches "/{user_id}" against the literal "eligible".
 @router.get("/eligible/with")
 @handle_db_errors("fetch eligible deal")
 async def get_eligible_deal(partner_id: str, user=Depends(get_current_user)):
-    """The most recent completed deal between the caller and partner_id that the
-    caller has NOT yet reviewed. Drives the "Rate {partner}" button on the
-    partner's profile. Returns null when there is nothing to review.
-    """
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT id, kind, origin_city, dest_city, completed_at, user_a, user_b"
@@ -77,8 +63,6 @@ async def get_eligible_deal(partner_id: str, user=Depends(get_current_user)):
 @router.post("")
 @handle_db_errors("create review")
 async def create_review(body: ReviewCreate, user=Depends(get_current_user)):
-    # Eligibility (server-side source of truth): the completed_deal must
-    # exist and have both the reviewer and the named reviewee as its parties.
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT id, user_a, user_b FROM completed_deals WHERE id = %s",
@@ -93,8 +77,6 @@ async def create_review(body: ReviewCreate, user=Depends(get_current_user)):
     if body.reviewee_id not in parties or body.reviewee_id == user.id:
         raise HTTPException(400, "Invalid reviewee for this deal")
 
-    # Insert. The UNIQUE(completed_deal_id, reviewer_id) constraint catches a
-    # double-submit race; surface it as a clear 409.
     try:
         with get_conn() as conn, conn.cursor() as cur:
             cur.execute(
@@ -118,7 +100,6 @@ async def create_review(body: ReviewCreate, user=Depends(get_current_user)):
 @router.get("/{user_id}")
 @handle_db_errors("fetch reviews")
 async def get_reviews(user_id: str):
-    """All reviews received by user_id, newest first, with reviewer profiles merged."""
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             f"SELECT {REVIEW_FIELDS} FROM reviews WHERE reviewee_id = %s"

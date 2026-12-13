@@ -4,7 +4,6 @@ from typing import Literal, Optional
 
 MAX_PRICE = 10_000.0
 
-# Text length boundaries, enforced on the backend as well as the UI.
 MAX_DISPLAY_NAME = 40
 MAX_BIO = 300
 MAX_TITLE = 80
@@ -13,12 +12,17 @@ MAX_MESSAGE = 1000
 MAX_REVIEW_COMMENT = 500
 MAX_REPORT_DETAILS = 500
 
-# Flexibility window (in days) applied when filtering listings by date.
 FLEXIBILITY_DAYS: dict[str, int] = {
     "exact": 0,
     "week": 7,
     "month": 30,
 }
+
+
+def _max_len(v, n, what):
+    if v is not None and len(v) > n:
+        raise ValueError(f"{what} cannot exceed {n} characters")
+    return v
 
 
 class ListingCreate(BaseModel):
@@ -57,16 +61,12 @@ class ListingCreate(BaseModel):
     @field_validator("title")
     @classmethod
     def validate_title_length(cls, v):
-        if len(v) > MAX_TITLE:
-            raise ValueError(f"Title cannot exceed {MAX_TITLE} characters")
-        return v
+        return _max_len(v, MAX_TITLE, "Title")
 
     @field_validator("description")
     @classmethod
     def validate_description_length(cls, v):
-        if v is not None and len(v) > MAX_DESCRIPTION:
-            raise ValueError(f"Description cannot exceed {MAX_DESCRIPTION} characters")
-        return v
+        return _max_len(v, MAX_DESCRIPTION, "Description")
 
     @model_validator(mode="after")
     def validate_dates(self):
@@ -106,12 +106,9 @@ class ReviewCreate(BaseModel):
     @field_validator("comment")
     @classmethod
     def validate_comment(cls, v):
-        # Allow empty (no comment) but still cap length. Normalize empty to "".
         if v is None:
             return ""
-        if len(v) > MAX_REVIEW_COMMENT:
-            raise ValueError(f"Comment cannot exceed {MAX_REVIEW_COMMENT} characters")
-        return v
+        return _max_len(v, MAX_REVIEW_COMMENT, "Comment")
 
 
 class HandoverCodeSubmit(BaseModel):
@@ -136,9 +133,7 @@ class ReportCreate(BaseModel):
     @field_validator("details")
     @classmethod
     def validate_details(cls, v):
-        if len(v) > MAX_REPORT_DETAILS:
-            raise ValueError(f"Details cannot exceed {MAX_REPORT_DETAILS} characters")
-        return v
+        return _max_len(v, MAX_REPORT_DETAILS, "Details")
 
 
 class ReportStatusUpdate(BaseModel):
@@ -155,16 +150,12 @@ class ProfileUpdate(BaseModel):
     @field_validator("display_name")
     @classmethod
     def validate_display_name(cls, v):
-        if v is not None and len(v) > MAX_DISPLAY_NAME:
-            raise ValueError(f"Display name cannot exceed {MAX_DISPLAY_NAME} characters")
-        return v
+        return _max_len(v, MAX_DISPLAY_NAME, "Display name")
 
     @field_validator("bio")
     @classmethod
     def validate_bio(cls, v):
-        if v is not None and len(v) > MAX_BIO:
-            raise ValueError(f"Bio cannot exceed {MAX_BIO} characters")
-        return v
+        return _max_len(v, MAX_BIO, "Bio")
 
 
 def dates_overlap(
@@ -173,7 +164,7 @@ def dates_overlap(
     date_b: Optional[date],
     flex_b: int,
 ) -> bool:
-    """Do the two listing date windows overlap? Either null date = no constraint."""
+    """Null date matches everything."""
     if date_a is None or date_b is None:
         return True
     lo_a = date_a - timedelta(days=flex_a)
@@ -184,7 +175,6 @@ def dates_overlap(
 
 
 def flexibility_window_days(value: Optional[str]) -> int:
-    """Days of slack a listing's date gets when filtered by depart_from/depart_to."""
     if not value:
         return 0
     return FLEXIBILITY_DAYS.get(value, 0)
@@ -196,11 +186,6 @@ def date_falls_in_window(
     depart_to: Optional[date],
     flexibility_days: int,
 ) -> bool:
-    """Does `listing_date` satisfy the [depart_from, depart_to] window,
-    expanded by `flexibility_days` on both sides?
-
-    Listings with no date (NULL) are treated as always matching — they surface
-    under any time filter (sorted to the bottom by the caller)."""
     if listing_date is None:
         return True
     lo = depart_from - timedelta(days=flexibility_days) if depart_from else None

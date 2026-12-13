@@ -19,11 +19,7 @@ if DATABASE_URL:
 
 
 def get_conn():
-    """Borrow a connection from the pool. Use as `with get_conn() as conn:`.
-
-    psycopg3 connections are transactions by default: the block commits
-    on clean exit and rolls back on exception. No manual commit calls.
-    """
+    """Pooled connection. Commits on clean exit, rolls back on exception."""
     if pool is None:
         from fastapi import HTTPException
         raise HTTPException(status_code=503, detail="Database not configured")
@@ -31,8 +27,6 @@ def get_conn():
 
 
 def to_json(row: dict | None) -> dict | None:
-    """Convert driver types to JSON-safe values (what supabase-py returned:
-    UUIDs as strings, dates as ISO strings, NUMERIC as float)."""
     if row is None:
         return None
     out = {}

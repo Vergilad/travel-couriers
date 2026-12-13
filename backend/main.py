@@ -11,8 +11,6 @@ load_dotenv()
 
 app = FastAPI(title="Travel-Couriers")
 
-# Same-origin needs no CORS (dev proxy + prod one-host routing). Only list
-# extra origins here when the frontend is hosted on its own domain.
 CORS_ORIGINS = [
     origin.strip()
     for origin in os.environ.get("CORS_ORIGINS", "").split(",")
