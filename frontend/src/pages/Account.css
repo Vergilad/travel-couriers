@@ -1,0 +1,94 @@
+.account-entry, .public-profile {
+  width: min(100% - 40px, 760px);
+  margin: clamp(36px, 7vh, 84px) auto 0;
+  min-height: 55vh;
+  overflow-wrap: anywhere;
+}
+.account-entry { max-width: 400px; }
+.account-entry form { display: grid; gap: 20px; }
+.account-entry h1, .public-profile h1 {
+  font: 800 clamp(30px, 4vw, 40px)/1.16 var(--display);
+  letter-spacing: -.04em;
+}
+.account-entry p, .account-entry small, .public-profile p, .public-profile time { color: var(--text-muted); }
+.account-entry h1 + p { margin: -10px 0 6px; }
+.account-entry label { font-weight: 700; display: block; }
+.account-entry input, .profile-input {
+  width: 100%;
+  min-width: 0;
+  margin-top: 7px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-height: 50px;
+  font: 500 16px var(--font-sans);
+  padding: 12px 14px;
+}
+.account-entry small { display: block; margin-top: 6px; font-size: 14px; }
+.password-field { position: relative; }
+.password-field input { padding-right: 52px; }
+.password-field button {
+  position: absolute;
+  bottom: 2px;
+  right: 4px;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+.account-entry button.browse-action { min-height: 52px; margin-top: 6px; }
+.account-entry p:last-child { text-align: center; }
+.account-entry a, .account-entry [role="alert"], .profile-listing:hover, .public-profile article a:hover { color: var(--accent); font-weight: 700; }
+.account-entry a:hover { text-decoration: underline; }
+.portami :is(.account-entry, .public-profile) button:disabled { cursor: default; opacity: .65; }
+.public-profile { --destructive: var(--accent); }
+.profile-intro, .profile-actions, .profile-listing, .public-profile article div, .profile-score {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.profile-intro { gap: 22px; }
+.profile-intro > div:first-of-type { flex: 1 1 200px; min-width: 0; }
+.profile-intro p:not(:empty) { margin-top: 5px; }
+.profile-actions:empty { display: none; }
+.profile-secondary, .score-choice {
+  padding: 10px 18px;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-weight: 650;
+}
+.profile-secondary:hover, .score-choice:hover { background: var(--canvas); }
+.score-choice { flex: 1; padding: 8px; }
+.score-choice[aria-pressed=true] { background: var(--accent); color: var(--on-fill); }
+.public-profile .profile-bio, .public-profile article p { margin-top: 18px; white-space: pre-line; color: var(--text); }
+.public-profile section { margin-top: 36px; border-top: 1px solid var(--line); padding-top: 28px; }
+.public-profile h2 { font: 800 23px/1.35 var(--display); letter-spacing: -.025em; margin-bottom: 12px; }
+.public-profile h2 span { display: inline-flex; align-items: center; gap: 6px; font: 650 16px var(--font-sans); margin-left: 10px; }
+.public-profile h2 svg { color: var(--accent); }
+.profile-listing { min-height: 56px; flex-wrap: nowrap; }
+.profile-listing strong { flex: 1; }
+.profile-listing span, .public-profile time { color: var(--text-muted); font-size: 14px; }
+.public-profile article { padding: 14px 0; }
+.public-profile article a { font-weight: 700; }
+.public-profile time { margin-left: auto; }
+.public-profile article + article, .profile-listing + .profile-listing { border-top: 1px solid var(--line); }
+@media (max-width: 540px) {
+  .profile-intro { gap: 16px; }
+  .profile-intro > div:first-of-type { flex-basis: 145px; }
+  .profile-actions, .profile-actions a { width: 100%; }
+  .account-entry form { gap: 17px; }
+}
+
+.profile-panel { border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-top: 18px; }
+.profile-label { font-weight: 700; }
+.profile-hint { color: var(--text-muted); }
+.profile-dismiss { flex: 0 0 44px; min-height: 44px; font-size: 24px; }
+.profile-input { max-width: 100%; }
+.profile-panel label { min-width: 0; }
+
+.profile-offer { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 16px 0; }
+.profile-offer + .profile-offer { border-top: 1px solid var(--line); }
+.profile-offer > a:first-child { flex: 1 1 190px; }
+.profile-offer a:hover strong { color: var(--accent); }
+.profile-offer span { display: block; color: var(--text-muted); font-size: 15px; margin-top: 4px; }
+.profile-offer .browse-action { min-height: 44px; padding: 0 18px; }

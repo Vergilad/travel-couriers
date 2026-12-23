@@ -1,5 +1,5 @@
-from pydantic import BaseModel, field_validator, model_validator
-from datetime import date, timedelta
+from pydantic import BaseModel, Field, field_validator, model_validator
+from datetime import date
 from typing import Literal, Optional
 
 MAX_PRICE = 10_000.0
@@ -35,7 +35,7 @@ class ListingCreate(BaseModel):
     title: str
     description: Optional[str] = None
     price: Optional[float] = None
-    currency: str = "USD"
+    currency: str = Field(default="USD", pattern="^[A-Z]{3}$")
     depart_date: Optional[date] = None
     arrive_date: Optional[date] = None
     accepts_multiple: bool = False
@@ -119,15 +119,16 @@ class HandoverCodeSubmit(BaseModel):
     @classmethod
     def validate_code(cls, v):
         v = (v or "").strip()
-        if not v:
-            raise ValueError("Code cannot be empty")
+        if len(v) != 6 or not v.isascii() or not v.isdigit():
+            raise ValueError("Enter six digits")
         return v
 
 
 class ReportCreate(BaseModel):
-    target_user_id: Optional[str] = None
+    target_user_id: str
+    target_thread_id: Optional[str] = None
     target_listing_id: Optional[str] = None
-    reason: str
+    reason: str = Field(min_length=1, max_length=100)
     details: str
 
     @field_validator("details")
@@ -137,6 +138,7 @@ class ReportCreate(BaseModel):
 
 
 class ReportStatusUpdate(BaseModel):
+    action: Literal["hide", "restore", "suspend", "reinstate"] | None = None
     status: Literal["reviewed", "dismissed", "open"]
 
 
@@ -145,7 +147,11 @@ class ProfileUpdate(BaseModel):
     bio: Optional[str] = None
     city: Optional[str] = None
     country: Optional[str] = None
-    avatar_url: Optional[str] = None
+    @field_validator("city", "country")
+    @classmethod
+    def validate_location(cls, v):
+        return _max_len(v, 100, "Location")
+
 
     @field_validator("display_name")
     @classmethod
@@ -156,42 +162,3 @@ class ProfileUpdate(BaseModel):
     @classmethod
     def validate_bio(cls, v):
         return _max_len(v, MAX_BIO, "Bio")
-
-
-def dates_overlap(
-    date_a: Optional[date],
-    flex_a: int,
-    date_b: Optional[date],
-    flex_b: int,
-) -> bool:
-    """Null date matches everything."""
-    if date_a is None or date_b is None:
-        return True
-    lo_a = date_a - timedelta(days=flex_a)
-    hi_a = date_a + timedelta(days=flex_a)
-    lo_b = date_b - timedelta(days=flex_b)
-    hi_b = date_b + timedelta(days=flex_b)
-    return lo_a <= hi_b and lo_b <= hi_a
-
-
-def flexibility_window_days(value: Optional[str]) -> int:
-    if not value:
-        return 0
-    return FLEXIBILITY_DAYS.get(value, 0)
-
-
-def date_falls_in_window(
-    listing_date: Optional[date],
-    depart_from: Optional[date],
-    depart_to: Optional[date],
-    flexibility_days: int,
-) -> bool:
-    if listing_date is None:
-        return True
-    lo = depart_from - timedelta(days=flexibility_days) if depart_from else None
-    hi = depart_to + timedelta(days=flexibility_days) if depart_to else None
-    if lo and listing_date < lo:
-        return False
-    if hi and listing_date > hi:
-        return False
-    return True

@@ -1,113 +1,85 @@
 import hashlib
+import json
+from typing import Literal
+import mailers
 import os
 import re
 import secrets
 import shutil
-from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from jose import JWTError, jwt
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from passlib.context import CryptContext
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from db import get_conn
-from rate_limit import check_rate_limit
+from rate_limit import check_rate_limit, check_bucket
 
 router = APIRouter()
-
-ACCESS_MINUTES = 15
-REFRESH_DAYS = 30
+COOKIE = "portami_session"
+SESSION_SECONDS = 30 * 86400
 MIN_PASSWORD = 8
 
-pwd = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
+pwd = CryptContext(schemes=["pbkdf2_sha256"], pbkdf2_sha256__rounds=600_000,
+                   pbkdf2_sha256__min_rounds=600_000)
+_DUMMY = pwd.hash(secrets.token_urlsafe())
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_FIELDS = """
+    u.id, u.email, p.display_name, p.avatar_url,
+    EXISTS (SELECT 1 FROM user_roles WHERE user_id=u.id AND role='admin') AS is_admin
+"""
 
 
-def _secret() -> str:
-    secret = os.environ.get("AUTH_JWT_SECRET", "")
-    if len(secret) < 32:
-        raise HTTPException(503, "AUTH_JWT_SECRET not configured")
-    return secret
+def _digest(raw: str):
+    # Separate new sessions from legacy refresh tokens in the same table.
+    return hashlib.sha256(("session:" + raw).encode()).hexdigest()
 
 
-def _access_token(user_id: str) -> str:
-    now = datetime.now(timezone.utc)
-    return jwt.encode(
-        {"sub": user_id, "exp": now + timedelta(minutes=ACCESS_MINUTES)},
-        _secret(),
-        algorithm="HS256",
-    )
-
-
-def _new_refresh_token() -> tuple[str, str]:
+def _start(cur, request, response, user_id):
+    cur.execute("DELETE FROM refresh_tokens WHERE user_id=%s AND expires_at<=now()", (user_id,))
+    previous = request.cookies.get(COOKIE)
+    if previous:
+        cur.execute("DELETE FROM refresh_tokens WHERE token_sha256=%s", (_digest(previous),))
     raw = secrets.token_urlsafe(48)
-    return raw, hashlib.sha256(raw.encode()).hexdigest()
+    cur.execute(
+        "INSERT INTO refresh_tokens (token_sha256, user_id, expires_at)"
+        " VALUES (%s, %s, now() + %s * interval '1 second')",
+        (_digest(raw), user_id, SESSION_SECONDS),
+    )
+    local = request.url.hostname in {"localhost", "127.0.0.1", "::1"}
+    response.set_cookie(COOKIE, raw, max_age=SESSION_SECONDS, path="/api",
+                        secure=not local or request.url.scheme == "https",
+                        httponly=True, samesite="lax")
 
 
-def _store_refresh(user_id: str) -> str:
-    raw, digest = _new_refresh_token()
-    expires = datetime.now(timezone.utc) + timedelta(days=REFRESH_DAYS)
+def get_current_user(request: Request):
+    raw = request.cookies.get(COOKIE)
+    if not raw:
+        raise HTTPException(401, "Sign in required")
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO refresh_tokens (token_sha256, user_id, expires_at)"
-            " VALUES (%s, %s, %s)",
-            (digest, user_id, expires),
+            f"SELECT {_FIELDS} FROM refresh_tokens s JOIN users u ON u.id=s.user_id"
+            " JOIN profiles p ON p.id=u.id WHERE s.token_sha256=%s"
+            " AND s.expires_at > now() AND NOT p.is_banned",
+            (_digest(raw),),
         )
-    return raw
-
-
-def _pair(user_id: str) -> dict:
-    return {
-        "access_token": _access_token(user_id),
-        "refresh_token": _store_refresh(user_id),
-        "token_type": "bearer",
-    }
-
-
-async def get_current_user(authorization: str = Header(None)):
-    if not authorization:
-        raise HTTPException(status_code=401, detail="Missing authorization header")
-    if not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Invalid authorization header")
-    token = authorization.removeprefix("Bearer ").strip()
-    try:
-        payload = jwt.decode(token, _secret(), algorithms=["HS256"])
-        user_id = payload.get("sub")
-    except JWTError:
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
-    with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("SELECT id, email FROM users WHERE id = %s", (user_id,))
         row = cur.fetchone()
     if not row:
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
-    return SimpleNamespace(id=str(row["id"]), email=row["email"])
+        raise HTTPException(401, "Session expired")
+    row["id"] = str(row["id"])
+    return SimpleNamespace(**row)
 
 
-async def get_optional_user(authorization: str = Header(default=None)):
-    if not authorization:
-        return None
-    try:
-        return await get_current_user(authorization)
-    except HTTPException:
-        return None
-
-
-async def require_admin(user=Depends(get_current_user)):
-    with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT 1 FROM user_roles WHERE user_id = %s AND role = 'admin'",
-            (user.id,),
-        )
-        if not cur.fetchone():
-            raise HTTPException(403, "Admin only")
+def require_admin(user=Depends(get_current_user)):
+    if not user.is_admin:
+        raise HTTPException(403, "Admin only")
     return user
 
 
 class SignupIn(BaseModel):
-    email: str
-    password: str
-    display_name: str | None = None
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=1024)
+    display_name: str | None = Field(default=None, max_length=40)
 
     @field_validator("email")
     @classmethod
@@ -126,17 +98,13 @@ class SignupIn(BaseModel):
 
 
 class SigninIn(BaseModel):
-    email: str
-    password: str
-
-
-class RefreshIn(BaseModel):
-    refresh_token: str
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=1024)
 
 
 class PasswordIn(BaseModel):
-    old_password: str
-    new_password: str
+    old_password: str = Field(max_length=1024)
+    new_password: str = Field(max_length=1024)
 
     @field_validator("new_password")
     @classmethod
@@ -146,100 +114,204 @@ class PasswordIn(BaseModel):
         return v
 
 
+
 @router.post("/signup", status_code=201)
-async def signup(body: SignupIn, request: Request):
+def signup(body: SignupIn, request: Request, response: Response):
     check_rate_limit(request, "signup")
+    hashed = pwd.hash(body.password)
+    display = (body.display_name or "").strip() or "Traveler"
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("SELECT id FROM users WHERE email = %s", (body.email,))
-        if cur.fetchone():
-            raise HTTPException(409, "Email already registered")
         cur.execute(
             "INSERT INTO users (email, password_hash) VALUES (%s, %s)"
-            " RETURNING id, email",
-            (body.email, pwd.hash(body.password)),
+            " ON CONFLICT (email) DO NOTHING RETURNING id, email",
+            (body.email, hashed),
         )
         user = cur.fetchone()
-        display = (body.display_name or "").strip() or body.email.split("@")[0]
-        cur.execute(
-            "INSERT INTO profiles (id, display_name) VALUES (%s, %s)",
-            (user["id"], display),
-        )
-    pair = _pair(str(user["id"]))
-    return {"id": str(user["id"]), "email": user["email"], **pair}
+        if not user:
+            raise HTTPException(409, "Email already registered")
+        cur.execute("INSERT INTO profiles (id, display_name) VALUES (%s, %s)",
+                    (user["id"], display))
+        _start(cur, request, response, user["id"])
+    return dict(user, display_name=display, avatar_url=None, is_admin=False)
 
 
 @router.post("/signin")
-async def signin(body: SigninIn, request: Request):
+def signin(body: SigninIn, request: Request, response: Response):
     check_rate_limit(request, "signin")
+    check_bucket("login:" + hashlib.sha256(body.email.lower().strip().encode()).hexdigest(), 30)
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT id, email, password_hash FROM users WHERE email = %s",
-            ((body.email or "").strip().lower(),),
+            f"SELECT {_FIELDS}, u.password_hash FROM users u JOIN profiles p ON p.id=u.id"
+            " WHERE u.email=%s AND NOT p.is_banned", (body.email.strip().lower(),),
         )
         user = cur.fetchone()
-    if not user or not pwd.verify(body.password or "", user["password_hash"]):
+    stored = user.pop("password_hash") if user else _DUMMY
+    valid, upgraded = pwd.verify_and_update(body.password, stored)
+    if not valid or not user:
         raise HTTPException(401, "Invalid email or password")
-    pair = _pair(str(user["id"]))
-    return {"id": str(user["id"]), "email": user["email"], **pair}
-
-
-@router.post("/refresh")
-async def refresh(body: RefreshIn, request: Request):
-    check_rate_limit(request, "refresh", max_hits=30)
-    digest = hashlib.sha256((body.refresh_token or "").encode()).hexdigest()
-    now = datetime.now(timezone.utc)
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            "DELETE FROM refresh_tokens WHERE token_sha256 = %s"
-            " RETURNING user_id, expires_at",
-            (digest,),
-        )
-        row = cur.fetchone()
-    if not row or row["expires_at"] < now:
-        raise HTTPException(401, "Invalid or expired refresh token")
-    return _pair(str(row["user_id"]))
+        # Serialize session creation against concurrent password changes.
+        cur.execute("SELECT id FROM users WHERE id=%s AND password_hash=%s FOR UPDATE",
+                    (user["id"], stored))
+        if not cur.fetchone():
+            raise HTTPException(401, "Invalid email or password")
+        if upgraded:
+            cur.execute("UPDATE users SET password_hash=%s WHERE id=%s", (upgraded, user["id"]))
+        _start(cur, request, response, user["id"])
+    return user
 
 
 @router.post("/signout")
-async def signout(body: RefreshIn, user=Depends(get_current_user)):
-    digest = hashlib.sha256((body.refresh_token or "").encode()).hexdigest()
-    with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            "DELETE FROM refresh_tokens WHERE token_sha256 = %s AND user_id = %s",
-            (digest, user.id),
-        )
+def signout(request: Request, response: Response):
+    raw = request.cookies.get(COOKIE)
+    if raw:
+        with get_conn() as conn, conn.cursor() as cur:
+            cur.execute("DELETE FROM refresh_tokens WHERE token_sha256=%s", (_digest(raw),))
+    response.delete_cookie(COOKIE, path="/api")
     return {"ok": True}
 
 
 @router.get("/me")
-async def me(user=Depends(get_current_user)):
-    with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT 1 FROM user_roles WHERE user_id = %s AND role = 'admin'",
-            (user.id,),
-        )
-        is_admin = bool(cur.fetchone())
-    return {"id": user.id, "email": user.email, "is_admin": is_admin}
+def me(user=Depends(get_current_user)):
+    return vars(user)
 
 
 @router.patch("/password")
-async def change_password(body: PasswordIn, user=Depends(get_current_user)):
+def change_password(body: PasswordIn, request: Request, response: Response,
+                    user=Depends(get_current_user)):
+    check_rate_limit(request, "password")
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("SELECT password_hash FROM users WHERE id = %s", (user.id,))
+        cur.execute("SELECT password_hash FROM users WHERE id=%s", (user.id,))
         row = cur.fetchone()
-        if not row or not pwd.verify(body.old_password or "", row["password_hash"]):
-            raise HTTPException(401, "Current password is incorrect")
-        cur.execute(
-            "UPDATE users SET password_hash = %s WHERE id = %s",
-            (pwd.hash(body.new_password), user.id),
-        )
+    if not row or not pwd.verify(body.old_password, row["password_hash"]):
+        raise HTTPException(400, "Current password is incorrect")
+    hashed = pwd.hash(body.new_password)
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("UPDATE users SET password_hash=%s WHERE id=%s AND password_hash=%s",
+                    (hashed, user.id, row["password_hash"]))
+        if not cur.rowcount:
+            raise HTTPException(409, "Password already changed")
+        cur.execute("DELETE FROM refresh_tokens WHERE user_id=%s", (user.id,))
+        _start(cur, request, response, user.id)
     return {"ok": True}
 
 
-@router.delete("/account")
-async def delete_account(user=Depends(get_current_user)):
-    """Full wipe. Deletion means forgotten, not archived."""
+class Preferences(BaseModel):
+    messages: bool
+    plans: bool
+    language: Literal["en", "ru"]
+
+
+@router.get("/notifications")
+def notifications(user=Depends(get_current_user)):
     with get_conn() as conn, conn.cursor() as cur:
+        return {**mailers.preferences(cur, user.id), "available": mailers.configured()}
+
+
+@router.put("/notifications")
+def set_notifications(body: Preferences, user=Depends(get_current_user)):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT id FROM users WHERE id=%s FOR UPDATE", (user.id,))
+        cur.execute("DELETE FROM notification_log WHERE user_id=%s AND kind='preferences'", (user.id,))
+        cur.execute("INSERT INTO notification_log (user_id,kind,payload) VALUES (%s,'preferences',%s)",
+                    (user.id, json.dumps(body.model_dump())))
+    return {"ok": True}
+
+
+class Forgot(BaseModel):
+    email: str = Field(max_length=254)
+    language: Literal["en", "ru"] = "en"
+
+
+class Reset(BaseModel):
+    token: str = Field(min_length=40, max_length=128)
+    password: str = Field(min_length=MIN_PASSWORD, max_length=1024)
+
+
+def _reset_digest(raw):
+    # The prefix prevents confusion with login sessions, even with a leaked reset URL.
+    return "reset:" + hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _request_link(address, language):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT id,email FROM users WHERE email=%s FOR UPDATE", (address,))
+        row = cur.fetchone()
+        if not row:
+            return
+        cur.execute("SELECT 1 FROM refresh_tokens WHERE user_id=%s AND left(token_sha256,6)='reset:'"
+                    " AND expires_at > now() + interval '19 minutes'", (row["id"],))
+        if cur.fetchone():
+            return
+        raw = secrets.token_urlsafe(32)
+        cur.execute("INSERT INTO refresh_tokens (token_sha256,user_id,expires_at)"
+                    " VALUES (%s,%s,now()+interval '20 minutes')", (_reset_digest(raw), row["id"]))
+    ru = language == "ru"
+    title = "Смена пароля Portami" if ru else "Reset your Portami password"
+    hint = ("Ссылка действует 20 минут. Если вы не запрашивали смену пароля, проигнорируйте письмо."
+            if ru else "This link expires in 20 minutes. If you didn’t request it, ignore this email.")
+    mailers.send(row["email"], title, f"{title}\n{mailers.origin()}/reset-password#{raw}\n\n{hint}")
+
+
+@router.post("/forgot-password", status_code=202)
+def forgot(body: Forgot, request: Request, tasks: BackgroundTasks):
+    check_rate_limit(request, "forgot", max_hits=5)
+    if not mailers.configured():
+        raise HTTPException(503, "Mail unavailable")
+    tasks.add_task(_request_link, body.email.strip().lower(), body.language)
+    return {"ok": True}
+
+
+@router.post("/reset-password")
+def reset(body: Reset, request: Request, tasks: BackgroundTasks):
+    check_rate_limit(request, "reset")
+    digest = _reset_digest(body.token)
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT user_id FROM refresh_tokens WHERE token_sha256=%s AND expires_at>now()", (digest,))
+        candidate = cur.fetchone()
+    if not candidate:
+        raise HTTPException(400, "Link expired")
+    hashed = pwd.hash(body.password)
+    uid = candidate["user_id"]
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT email FROM users WHERE id=%s FOR UPDATE", (uid,))
+        row = cur.fetchone()
+        cur.execute("DELETE FROM refresh_tokens WHERE token_sha256=%s AND expires_at>now() RETURNING user_id",
+                    (digest,))
+        if not row or not cur.fetchone():
+            raise HTTPException(400, "Link expired")
+        cur.execute("UPDATE users SET password_hash=%s WHERE id=%s", (hashed, uid))
+        cur.execute("DELETE FROM refresh_tokens WHERE user_id=%s", (uid,))
+    tasks.add_task(mailers.send, row["email"], "Portami",
+                   "Your password was reset. All sessions were signed out. / Пароль изменён. Все сеансы завершены.")
+    return {"ok": True}
+
+
+class DeleteAccount(BaseModel):
+    password: str = Field(max_length=1024)
+
+
+@router.delete("/account")
+def delete_account(body: DeleteAccount, request: Request, response: Response, user=Depends(get_current_user)):
+    check_rate_limit(request, "delete")
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT password_hash FROM users WHERE id=%s", (user.id,))
+        account = cur.fetchone()
+    if not account or not pwd.verify(body.password, account["password_hash"]):
+        raise HTTPException(400, "Incorrect password")
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT id FROM users WHERE id=%s AND password_hash=%s FOR UPDATE",
+                    (user.id, account["password_hash"]))
+        if not cur.fetchone():
+            raise HTTPException(409, "Account changed")
+        cur.execute("SELECT 1 FROM delivery_confirmations WHERE received_at IS NULL"
+                    " AND (courier_id=%s OR recipient_id=%s)", (user.id, user.id))
+        if cur.fetchone():
+            raise HTTPException(409, "An agreement is still active")
+        cur.execute("DELETE FROM notification_log WHERE user_id=%s", (user.id,))
+        cur.execute("DELETE FROM messages WHERE sender_id=%s", (user.id,))
+        cur.execute("DELETE FROM threads WHERE id IN (SELECT thread_id FROM thread_participants WHERE user_id=%s)",
+                    (user.id,))
         cur.execute(
             "DELETE FROM completed_deals WHERE user_a = %s OR user_b = %s",
             (user.id, user.id),
@@ -253,6 +325,8 @@ async def delete_account(user=Depends(get_current_user)):
         cur.execute("DELETE FROM users WHERE id = %s", (user.id,))
 
     data_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
+    response.delete_cookie(COOKIE, path="/api")
+    # Also honor erasure for pre-retirement uploads.
     for folder in ("avatars", "verification"):
         try:
             shutil.rmtree(os.path.join(data_dir, folder, user.id), ignore_errors=True)

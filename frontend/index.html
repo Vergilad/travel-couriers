@@ -6,31 +6,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
 
-    <!--
-      Fonts are self-hosted from /public/fonts (see scripts/fetch-fonts.mjs).
-      A stylesheet link to fonts.googleapis.com would block the first render on
-      a third-party round trip and hand visitor IPs to Google.
-
-      Only the two faces that draw above the fold are preloaded: the hero
-      headline (Geologica) and the split-flap destination board (Martian Mono).
-      Body copy swaps in without a preload. Cyrillic slices load on demand,
-      because preloading both scripts would double the cost for every visitor.
-    -->
-    <link rel="preload" as="font" type="font/woff2" href="/fonts/geologica-latin.woff2" crossorigin />
-    <link rel="preload" as="font" type="font/woff2" href="/fonts/martian-mono-latin.woff2" crossorigin />
-
-    <title>Viactor: find someone going your way</title>
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-latin.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/dm-sans-latin.woff2" crossorigin />
+    <title>Portami · Find someone going your way</title>
     <meta
       name="description"
-      content="People fly every day with half-empty suitcases. Viactor puts your parcel in that spare space, carried by a person rather than a warehouse."
+      content="Find a traveler with room for your parcel, post your trip or agree on a handoff in chat."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Viactor: find someone going your way" />
+    <meta property="og:title" content="Portami · Find someone going your way" />
     <meta
       property="og:description"
       content="Send a parcel in the spare space of somebody already travelling your route."
     />
-    <meta property="og:url" content="https://viactor.net/" />
   </head>
   <body>
     <div id="root"></div>

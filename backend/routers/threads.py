@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 from db import get_conn, fetchone, fetchall
-from error_handlers import handle_db_errors
 from routers.auth import get_current_user
+from moderation import contact_closed
+from availability import expired
+from routers.matches import _context
 
 router = APIRouter()
 
@@ -11,10 +13,9 @@ def _anon_profile(other_id: str | None) -> dict:
 
 
 @router.post("")
-@handle_db_errors("create thread")
-async def create_or_get_thread(listing_id: str, user=Depends(get_current_user)):
+def create_or_get_thread(listing_id: str, user=Depends(get_current_user)):
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("SELECT owner_id FROM listings WHERE id = %s", (listing_id,))
+        cur.execute("SELECT l.* FROM listings l JOIN profiles p ON l.owner_id=p.id WHERE l.id=%s AND NOT p.is_banned FOR UPDATE OF l", (listing_id,))
         listing = fetchone(cur)
         if not listing:
             raise HTTPException(404, "Listing not found")
@@ -32,6 +33,8 @@ async def create_or_get_thread(listing_id: str, user=Depends(get_current_user)):
         existing = fetchone(cur)
         if existing:
             return existing
+        if listing["is_hidden"] or contact_closed(cur, user.id, owner_id) or listing["status"] != "open" or expired(listing):
+            raise HTTPException(409, "Listing unavailable")
 
         cur.execute(
             "INSERT INTO threads (listing_id) VALUES (%s) RETURNING *",
@@ -46,157 +49,58 @@ async def create_or_get_thread(listing_id: str, user=Depends(get_current_user)):
 
 
 @router.get("")
-@handle_db_errors("fetch threads")
-async def list_threads(user=Depends(get_current_user)):
+def list_threads(user=Depends(get_current_user)):
+    # Only the last message and count are needed for the inbox. An empty
+    # draft stays private until someone sends a message or proposes a plan.
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("""
+            SELECT t.id, t.listing_id, t.created_at, l.title AS listing_title,
+                   l.origin_city, l.dest_city, p.id AS partner_id,
+                   p.display_name, p.avatar_url, m.id AS message_id, m.sender_id,
+                   m.body, m.is_system, m.created_at AS sent_at,
+                   (SELECT count(*) FROM messages u WHERE u.thread_id=t.id
+                    AND u.sender_id<>me.user_id AND u.read_at IS NULL) AS unread_count
+            FROM thread_participants me JOIN threads t ON t.id=me.thread_id
+            JOIN listings l ON l.id=t.listing_id
+            LEFT JOIN thread_participants other ON other.thread_id=t.id AND other.user_id<>me.user_id
+            LEFT JOIN profiles p ON p.id=other.user_id
+            JOIN messages m ON m.id=(SELECT id FROM messages WHERE thread_id=t.id
+                                     ORDER BY created_at DESC, id DESC LIMIT 1)
+            WHERE me.user_id=%s ORDER BY m.created_at DESC, t.id
+        """, (user.id,))
+        rows = fetchall(cur)
+    for row in rows:
+        row["other_participant"] = dict(id=row.pop("partner_id"), display_name=row.pop("display_name"),
+                                        avatar_url=row.pop("avatar_url"))
+        row["last_message"] = dict(id=row.pop("message_id"), body=row.pop("body"),
+                                   sender_id=row.pop("sender_id"), created_at=row.pop("sent_at"),
+                                   is_system=row.pop("is_system"))
+    return rows
+
+
+@router.get("/unread/count")
+def unread_count(user=Depends(get_current_user)):
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT thread_id FROM thread_participants WHERE user_id = %s",
+            "SELECT count(*) AS unread_count FROM messages m"
+            " JOIN thread_participants p ON p.thread_id=m.thread_id"
+            " WHERE p.user_id=%s AND m.sender_id<>p.user_id AND m.read_at IS NULL",
             (user.id,),
         )
-        participations = fetchall(cur)
-        if not participations:
-            return []
-        thread_ids = [p["thread_id"] for p in participations]
-
-        cur.execute("SELECT * FROM threads WHERE id = ANY(%s)", (thread_ids,))
-        threads = fetchall(cur)
-        if not threads:
-            return []
-
-        cur.execute(
-            "SELECT thread_id, user_id FROM thread_participants"
-            " WHERE thread_id = ANY(%s)",
-            (thread_ids,),
-        )
-        all_parts = fetchall(cur)
-
-        cur.execute(
-            "SELECT id, thread_id, sender_id, body, read_at, created_at,"
-            " is_system FROM messages WHERE thread_id = ANY(%s)"
-            " ORDER BY created_at",
-            (thread_ids,),
-        )
-        msgs = fetchall(cur)
-
-        thread_to_users: dict[str, list[str]] = {}
-        other_user_ids: set[str] = set()
-        for p in all_parts:
-            tid, uid = p["thread_id"], p["user_id"]
-            thread_to_users.setdefault(tid, []).append(uid)
-            if uid != user.id:
-                other_user_ids.add(uid)
-
-        thread_messages: dict[str, list] = {}
-        for m in msgs:
-            thread_messages.setdefault(m["thread_id"], []).append(m)
-
-        profiles_map: dict[str, dict] = {}
-        if other_user_ids:
-            cur.execute(
-                "SELECT id, display_name, avatar_url FROM profiles"
-                " WHERE id = ANY(%s)",
-                (list(other_user_ids),),
-            )
-            for p in fetchall(cur):
-                profiles_map[p["id"]] = p
-
-        listings_map: dict[str, dict] = {}
-        listing_ids = [t["listing_id"] for t in threads if t.get("listing_id")]
-        if listing_ids:
-            cur.execute(
-                "SELECT id, title, origin_city, dest_city FROM listings"
-                " WHERE id = ANY(%s)",
-                (listing_ids,),
-            )
-            for row in fetchall(cur):
-                listings_map[row["id"]] = row
-
-    result = []
-    for thread in threads:
-        tid = thread["id"]
-        lid = thread.get("listing_id")
-        listing = listings_map.get(lid, {}) if lid else {}
-
-        other_id = next((uid for uid in thread_to_users.get(tid, []) if uid != user.id), None)
-        other_profile = profiles_map.get(other_id) if other_id else None
-
-        thread_msgs = thread_messages.get(tid, [])
-        last_msg = thread_msgs[-1] if thread_msgs else None
-        unread_count = sum(
-            1 for m in thread_msgs
-            if m["sender_id"] is not None
-            and m["sender_id"] != user.id
-            and m["read_at"] is None
-        )
-
-        listing_title = listing.get("title") or f"{listing.get('origin_city', '?')} → {listing.get('dest_city', '?')}"
-
-        result.append({
-            **thread,
-            "listing_title": listing_title,
-            "other_participant": other_profile or _anon_profile(other_id),
-            "last_message": last_msg,
-            "unread_count": unread_count,
-        })
-
-    result.sort(
-        key=lambda t: (t.get("last_message") or {}).get("created_at") or t["created_at"],
-        reverse=True,
-    )
-    return result
+        return cur.fetchone()
 
 
 @router.get("/{thread_id}")
-@handle_db_errors("fetch thread")
-async def get_thread(thread_id: str, user=Depends(get_current_user)):
+def get_thread(thread_id: str, user=Depends(get_current_user)):
     with get_conn() as conn, conn.cursor() as cur:
+        state, listing, _, _ = _context(cur, thread_id, user.id, lock=False)
         cur.execute(
-            "SELECT user_id FROM thread_participants"
-            " WHERE thread_id = %s AND user_id = %s",
-            (thread_id, user.id),
+            "SELECT p.id, p.display_name, p.avatar_url FROM profiles p"
+            " JOIN thread_participants tp ON tp.user_id=p.id"
+            " WHERE tp.thread_id=%s AND tp.user_id<>%s", (thread_id, user.id),
         )
-        if not fetchone(cur):
-            raise HTTPException(403, "Not a participant in this thread")
-
-        cur.execute("SELECT * FROM threads WHERE id = %s", (thread_id,))
-        thread = fetchone(cur)
-        if not thread:
-            raise HTTPException(404, "Thread not found")
-
-        cur.execute(
-            "SELECT user_id FROM thread_participants WHERE thread_id = %s",
-            (thread_id,),
-        )
-        parts = fetchall(cur)
-        other_id = next((p["user_id"] for p in parts if p["user_id"] != user.id), None)
-
-        cur.execute(
-            "SELECT * FROM messages WHERE thread_id = %s ORDER BY created_at",
-            (thread_id,),
-        )
-        msgs = fetchall(cur)
-
-        listing = None
-        if thread.get("listing_id"):
-            cur.execute(
-                "SELECT id, title, origin_city, dest_city, kind, status"
-                " FROM listings WHERE id = %s",
-                (thread["listing_id"],),
-            )
-            listing = fetchone(cur)
-
-        profile = None
-        if other_id:
-            cur.execute(
-                "SELECT id, display_name, avatar_url, bio, city, country"
-                " FROM profiles WHERE id = %s",
-                (other_id,),
-            )
-            profile = fetchone(cur)
-
-    return {
-        **thread,
-        "listing": listing,
-        "other_participant": profile or _anon_profile(other_id),
-        "messages": msgs,
-    }
+        profile = fetchone(cur)
+        cur.execute("SELECT * FROM messages WHERE thread_id=%s ORDER BY created_at, id", (thread_id,))
+        messages = fetchall(cur)
+    return {"id": thread_id, "listing": listing, "match": state,
+            "other_participant": profile or _anon_profile(None), "messages": messages}

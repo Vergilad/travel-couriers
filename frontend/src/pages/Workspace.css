@@ -1,0 +1,107 @@
+.work {
+  margin: clamp(32px, 6vh, 64px) auto 0;
+  min-height: 56vh;
+  width: min(100% - 40px, 980px);
+  overflow-wrap: anywhere;
+  --destructive: var(--accent);
+}
+.form-page { max-width: 680px; }
+.work h1, .work h2 { font-family: var(--display); font-weight: 800; line-height: 1.2; letter-spacing: -.035em; }
+.work h1 { font-size: clamp(30px, 4vw, 42px); }
+.work h2 { font-size: 24px; }
+.work p, .work small, .work-back { color: var(--text-muted); }
+.work small { display: block; margin-top: 7px; font-size: 14px; }
+.work h1 + p, .work h2 + p { margin-top: 10px; }
+.work-back, .work-head, .work-actions, .work-tabs, .work-main > div, .work summary, .work-outline {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.work-back { min-height: 40px; width: fit-content; margin-bottom: 16px; font-weight: 650; gap: 8px; }
+.work-head { justify-content: space-between; gap: 20px; }
+.work :is(a,summary,button):hover:not(.browse-action), .work [role=alert], .prefs-delete summary { color: var(--accent); }
+.work [role=status] { color: var(--green); }
+.work form { display: grid; gap: 22px; margin-top: 28px; grid-template-columns: minmax(0,1fr); }
+.work label:not(.work-check,.work-outline), .work-city > div > label {
+  display: grid;
+  gap: 7px;
+  color: var(--text) !important;
+  font: 700 16px/1.45 var(--font-sans);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.work :is(input:not([type=checkbox],[type=file]), select, textarea) {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  min-height: 50px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 11px 14px;
+  font: 500 16px/1.45 var(--font-sans);
+}
+.work textarea { resize: vertical; }
+.work :is(input,textarea)::placeholder { color: var(--text-muted); opacity: .9; }
+.work :is(textarea,select,summary):focus-visible, .work-outline:focus-within { outline: 3px solid var(--accent); outline-offset: 3px; }
+.work-pair, .work-places, .work-reward { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; align-items: start; }
+.work-places { grid-template-columns: minmax(0,1fr) 44px minmax(0,1fr); gap: 10px; }
+.work-swap { margin-top: 32px; height: 44px; background: var(--canvas); color: var(--accent); border-radius: 50%; display: grid; place-items: center; }
+.work-city > div > label { display: block !important; margin-bottom: 7px; }
+.work-city .group > span:first-child, .work-city label span { display: none; }
+.work-city .group input { padding: 10px 40px 10px 14px !important; font-size: 16px !important; }
+.work-city .group button { width: 30px; height: 36px; opacity: 1; }
+.work-city > input { margin-top: 8px; }
+.work-check { display: flex; align-items: center; gap: 12px; font-weight: 600; min-height: 44px; cursor: pointer; }
+.work-check input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+.work-pair .work-check { align-self: end; }
+.work-reward { grid-template-columns: minmax(0, 1fr) 112px; align-items: end; }
+.work-actions { gap: 16px; font-weight: 650; }
+.work-outline { border: 1px solid var(--border); border-radius: 13px; padding: 10px 20px; cursor: pointer; min-height: 48px; justify-content: center; }
+.work button:disabled { opacity: .6; }
+.work-tabs { border-bottom: 1px solid var(--line); gap: 28px; margin-top: 26px; }
+.work-tabs button { font-weight: 700; padding: 14px 0; border-bottom: 3px solid transparent; color: var(--text-muted); }
+.work-tabs button[aria-pressed=true] { color: var(--accent); border-color: currentColor; }
+.work-tabs span { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.work-empty { padding: 52px 0; }
+.work-empty p { margin-bottom: 20px; }
+.work-route { border-bottom: 1px solid var(--line); padding: 28px 0; }
+.work-main { flex: 1 1 320px; min-width: 0; }
+.work-main > div { font-size: 14px; gap: 7px; color: var(--green); font-weight: 700; }
+.work-main h2 { margin: 10px 0 6px; }
+.work-main h2 svg { display: inline; vertical-align: middle; color: var(--accent); margin: 0 4px; }
+.work-route .listing-manage { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; font-size: 15px; font-weight: 650; }
+.work-route .listing-manage > button { border: none; padding: 0; min-height: 42px; color: var(--text-muted); }
+.work-route summary, .work-route > small { margin-top: 14px; }
+.work summary { cursor: pointer; list-style: none; font-weight: 700; min-height: 44px; }
+.work summary::-webkit-details-marker { display: none; }
+.work summary svg { flex: none; }
+.work details[open] summary svg { transform: rotate(180deg); }
+.work-route summary { color: var(--accent); width: fit-content; }
+.work-route .route-row { overflow-wrap: anywhere; }
+.work-route .route-owner { min-width: 0; }
+.prefs section { padding: 32px 0; border-top: 1px solid var(--line); }
+.prefs .work-head { padding-bottom: 28px; }
+.prefs form { margin-top: 20px; gap: 16px; }
+.prefs-face { width: 72px; height: 72px; border-radius: 50%; font: 800 30px var(--display); background: var(--canvas); color: var(--accent); display: grid; place-items: center; }
+.prefs-face img { width: 72px; height: 72px; object-fit: cover; border-radius: 50%; }
+.prefs summary { flex-wrap: nowrap; justify-content: space-between; }
+.prefs details, .prefs-exit { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.prefs-exit { min-height: 60px; width: 100%; font-weight: 700; text-align: left; }
+.prefs details[open] { padding-bottom: 24px; }
+@media (max-width: 620px) {
+  .work { margin-top: 24px; }
+  .work form { gap: 16px; }
+  .work-places, .work-pair { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .work-places { position: relative; }
+  .work-swap { position: absolute; right: 0; top: 0; transform: rotate(90deg); margin: 0; width: 40px; height: 36px; background: none; }
+  .work-reward { gap: 10px; grid-template-columns: minmax(0,1fr) 96px; }
+  .work .browse-action, .work-outline { padding-inline: 16px; font-size: 15px; }
+  .work-route .work-head { gap: 6px; }
+  .work-route .listing-manage { gap: 12px; flex-wrap: wrap; }
+  .work-route { padding: 22px 0; }
+  .work-route summary, .work-route > small { margin-top: 6px; }
+  .work h2 { font-size: 21px; }
+  .routes-page > .work-head .work-actions { gap: 10px; }
+  .routes-page > .work-head .work-actions > a { flex: 1 1 auto; padding-inline: 12px; }
+  .work-tabs { margin-top: 14px; }
+}

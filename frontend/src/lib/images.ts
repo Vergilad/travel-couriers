@@ -1,10 +1,4 @@
-/**
- * Client-side image compaction. Every photo that leaves the browser goes
- * through here first: avatars (small, aggressive) and verification
- * documents (larger, legible: a human must read fine print off them).
- * The backend caps size as the backstop; this keeps uploads fast and the
- * volume small. The DB never holds bytes, only URL strings.
- */
+/** Resize avatars before upload. */
 export function compressImage(
   file: File,
   maxPx = 800,
@@ -44,12 +38,4 @@ export function compressImage(
 /** Avatars: tiny and aggressive. Faces stay recognizable at 512px. */
 export function compressAvatar(file: File): Promise<Blob> {
   return compressImage(file, 512, 0.8)
-}
-
-/**
- * Verification documents: a human reads fine print off these, so they keep
- * 1600px and higher quality. Still ~10x smaller than a raw phone photo.
- */
-export function compressDocument(file: File): Promise<Blob> {
-  return compressImage(file, 1600, 0.85)
 }

@@ -1,0 +1,119 @@
+.demo-player :is(.city,.date,.button,.compact,.person,.status,.change,.transport) { display: flex; align-items: center; }
+.demo-player [hidden], .demo-player .toggle[data-playing=true] svg:first-child,
+.demo-player .toggle[data-playing=false] svg:last-child { display: none; }
+.demo-player { min-width:0; width:100%; --pad:clamp(20px,2.4vw,32px) }
+.demo-player .screen { position:relative; overflow:hidden; background:var(--surface); border-radius:24px; height:390px; border:1px solid var(--line); isolation:isolate; user-select:none; font-size:18px }
+.demo-player .surface { position:absolute; inset:0 var(--pad) }
+.demo-player .form { position:absolute; top:28px; left:0; right:0; border:1px solid var(--border); border-radius:16px; overflow:hidden }
+.demo-player .city,.demo-player .date { height:79px; gap:17px; padding-left:19px; position:relative }
+.demo-player .city+.city:after,.demo-player .date:after { content:''; position:absolute; top:0; left:57px; right:0; height:1px; background:var(--line) }
+.demo-player .city:nth-child(2):after { right:78px }
+.demo-player .city:before { content:''; display:block; width:9px; height:9px; margin:0 4px; border-radius:50%; border:2.5px solid var(--text-muted) }
+.demo-player .city:nth-child(2):before { border-radius:2px }
+.demo-player .city:first-child i { position:absolute; top:52px; left:29px; height:54px; width:1.5px; background:var(--border) }
+.demo-player .date svg { color:var(--text-muted) }
+.demo-player .fieldname { font-size:14px; font-weight:700; align-self:flex-start; margin-top:12px }
+.demo-player .exchange { position:absolute; right:16px; top:57px; width:44px; height:44px; justify-content:center; display:grid; place-items:center; border-radius:50%; border:1px solid var(--line) }
+.demo-player .value { position:absolute; left:0; top:0; font-weight:650; letter-spacing:-.017em; line-height:1.3; white-space:nowrap; z-index:3; transform-origin:left center }
+.demo-player .value.typing:after { content:''; width:2px; background:var(--accent); height:1.04em; display:inline-block; vertical-align:-.15em; margin-left:2px }
+.demo-player .value.placeholder { font-weight:500; color:var(--text-muted) }
+.demo-player .button { justify-content:center; gap:9px; border-radius:13px; background:var(--accent); color:var(--on-fill); font-weight:750; letter-spacing:-.015em; font-size:17px; min-height:53px; transform-origin:center }
+.demo-player .find { position:absolute; top:297px; left:0; right:0; height:60px }
+.demo-player .compact { height:80px; gap:13px; border-bottom:1px solid var(--line); white-space:nowrap }
+.demo-player .compact b { font-weight:650; letter-spacing:-.017em; line-height:1.3; visibility:hidden }
+.demo-player .compact svg { color:var(--text-muted); width:23px }
+.demo-player .compact b:last-child { margin-left:auto; font-weight:600 }
+.demo-player .match { position:absolute; top:112px; left:0; right:0 }
+.demo-player .match { font-size:22px; letter-spacing:-.035em; margin:0; font-weight:750 }
+.demo-player .person { gap:13px; position:absolute; top:174px; left:0; right:0 }
+.demo-player .avatar { display:grid; place-items:center; background:var(--mint); color:var(--green); width:46px; aspect-ratio:1; border-radius:50%; font-size:16px; font-weight:700 }
+.demo-player .name { font-weight:750; letter-spacing:-.025em; font-size:20px }
+.demo-player .fit { font-size:16px; color:var(--text-muted); margin-top:2px }
+.demo-player .message { position:absolute; top:291px; left:0; right:0; height:57px }
+.demo-player .chat { position:absolute; inset:161px 0 auto; display:flex; flex-direction:column; gap:10px }
+.demo-player .bubble { border-radius:18px 18px 18px 4px; background:var(--surface-raised); font-size:17px; padding:12px 18px; line-height:1.4; letter-spacing:-.01em; align-self:flex-start; transform-origin:bottom left }
+.demo-player .bubble.you { border-radius:18px 18px 4px 18px; background:var(--canvas); align-self:flex-end; transform-origin:bottom right }
+.demo-player .confirm,.demo-player .status { position:absolute; bottom:26px; left:0; right:0 }
+.demo-player .status { justify-content:center; gap:8px; min-height:53px; color:var(--green); background:var(--mint); border-radius:13px; font-weight:700 }
+.demo-player .recv { position:absolute; inset:159px 0 0; text-align:center; border-top:1px solid var(--line) }
+.demo-player .change { font-size:16px; color:var(--text-muted); justify-content:center; gap:9px; margin:20px auto 16px }
+.demo-player .change i { background:currentColor; width:4px; height:4px; border-radius:50% }
+.demo-player .code-title { font-size:19px; font-weight:700; margin:10px auto; letter-spacing:-.02em }
+.demo-player .code { display:flex; justify-content:center; gap:clamp(6px,2vw,12px); margin-top:16px }
+.demo-player .code i { width:clamp(32px,9vw,41px); height:49px; border:1px solid var(--border); border-radius:10px; display:grid; place-items:center; background:var(--surface) }
+.demo-player .code b { display:block; background:var(--text); width:9px; height:9px; border-radius:50% }
+.demo-player .received,.demo-player .handoff { position:absolute; inset:63px 0 auto }
+.demo-player .received svg { width:59px; height:59px; color:var(--green); background:var(--mint); border-radius:50%; padding:11px }
+.demo-player .received strong { display:block; margin-top:12px; font-size:25px; letter-spacing:-.03em }
+.demo-player .transport { gap:13px; margin:14px -6px 0; color:var(--text) }
+.demo-player .transport button { width:44px; height:44px; display:grid; place-items:center; border-radius:50%; flex:none }
+.demo-player .transport button:hover { color:var(--accent) }
+.demo-player .transport button svg { width:21px; height:21px }
+.demo-player .transport output { font-size:14px; font-variant-numeric:tabular-nums; font-weight:600; color:var(--text-muted) }
+.demo-player .track { height:44px; flex:1; position:relative; display:flex; align-items:center; min-width:0 }
+.demo-player .track::before,.demo-player .track span { background:var(--line); height:4px; width:100%; border-radius:5px; position:absolute; content:'' }
+.demo-player .track span { background:var(--accent); transform:scaleX(var(--p,0)); transform-origin:left }
+.demo-player .track:after { position:absolute; content:''; left:calc(var(--p,0) * 100%); transform:translateX(-50%); background:var(--accent); width:11px; height:11px; border-radius:50% }
+.demo-player .track input { margin:0; width:100%; height:100%; position:absolute; opacity:0; z-index:1 }
+.demo-player .track:focus-within { outline:2px solid var(--accent); outline-offset:2px; border-radius:5px }
+.demo-player .manual { display:flex; justify-content:space-between; align-items:center; margin-top:12px }
+.demo-player .manual button { min-height:44px; font-weight:700; color:var(--accent); padding-inline:8px }
+.demo-player .manual button:disabled { color:var(--text-muted); opacity:.6; cursor:default }
+.demo-player .received svg { margin-inline: auto; }
+.demo-player .compact svg, .demo-player .avatar { flex: none; }
+.demo-player .screen { pointer-events: none; }
+.home-how nav button { position: relative; }
+.home-how nav button:not(:last-child)::after {
+  content: ""; position: absolute; left: 22px; top: 54px; bottom: -20px;
+  width: 1px; background: var(--border);
+}
+.home-how nav .done > span:first-child { color: var(--accent); border-color: currentColor; }
+@media (max-width: 900px) {
+  .demo-player .bubble { padding: 9px 14px; }
+}
+@media (max-width: 800px) {
+  .home-how .route-wrap nav { position: relative; display: grid; grid-template-columns: repeat(3,1fr); gap: 0; padding-bottom: 64px; }
+  .home-how .route-wrap nav button { position: static; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+  .home-how .route-wrap nav button > span:first-child { width: 36px; height: 36px; }
+  .home-how .route-wrap nav button:not(:last-child)::after { top: 18px; left: calc(16.667% + 25px); width: calc(33.333% - 50px); height: 1px; }
+  .home-how .route-wrap nav button:nth-child(2)::after { left: calc(50% + 25px); }
+  .home-how .route-wrap nav strong { font-size: 15px; }
+  .home-how .route-wrap nav small { display: none; position: absolute; inset: auto 0 0; min-height: 48px; text-wrap: balance; }
+  .home-how .route-wrap nav button[aria-current] small { display: grid; place-items: center; }
+  .demo-player { --pad:20px }
+  .demo-player .screen { border-radius:19px; height:354px; font-size:16px }
+  .demo-player .compact { height:66px; gap:9px }
+  .demo-player .compact svg { width:18px }
+  .demo-player .form { top:20px }
+  .demo-player .city,.demo-player .date { height:72px }
+  .demo-player .city:first-child i { top:49px; height:46px }
+  .demo-player .exchange { top:50px }
+  .demo-player .find,.demo-player .message { top:auto; bottom:23px; height:54px }
+  .demo-player .button { font-size:16px }
+  .demo-player .match { top:96px }
+  .demo-player .person { top:161px }
+  .demo-player .fit { font-size:14px }
+  .demo-player .name { font-size:18px }
+  .demo-player .avatar { width:40px; font-size:14px }
+  .demo-player .chat { top:141px }
+  .demo-player .bubble { font-size:16px; padding:11px 15px }
+  .demo-player .confirm,.demo-player .status { bottom:20px }
+  .demo-player .recv { top:135px }
+  .demo-player .received,.demo-player .handoff { top:57px }
+  .demo-player .transport { margin-top:8px }
+}
+@media (max-width: 380px) {
+  .demo-player { --pad: 14px; }
+  .demo-player .screen, .demo-player .bubble { font-size: 15px; }
+  .demo-player .compact { gap: 5px; }
+  .demo-player .compact svg { width: 16px; }
+  .demo-player .compact b:last-child { font-size: 14px; }
+  .demo-player .bubble { padding: 8px 12px; }
+  .home-how .route-wrap nav strong { font-size: 14px; }
+  .home-how .route-wrap nav small { font-size: 14px; }
+}
+.home-how nav strong span:last-child { display: none; }
+@media (max-width: 800px) {
+  .home-how nav strong span:first-child { display: none; }
+  .home-how nav strong span:last-child { display: inline; }
+}

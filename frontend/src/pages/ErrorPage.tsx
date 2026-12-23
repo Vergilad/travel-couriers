@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
 
 import { useTranslation } from "@/i18n/I18nContext";
-import { MarketingChrome } from "@/components/landing/viactor/MarketingChrome";
-import { SheetGrid, SheetTile } from "@/components/ui/sheet-grid";
+import { PortamiPage } from "@/components/Portami"
+import "./Workspace.css"
 
 function getStatus(error: unknown): number {
   if (error && typeof error === "object") {
@@ -10,7 +10,7 @@ function getStatus(error: unknown): number {
     if (typeof value.status === "number") return value.status;
     if (typeof value.statusCode === "number") return value.statusCode;
   }
-  return 404;
+  return error ? 500 : 404;
 }
 
 function errorCopy(status: number) {
@@ -29,41 +29,17 @@ export function ErrorPage(props: { error?: unknown; reset?: () => void; [key: st
   const status = getStatus(error);
   const [titleKey, bodyKey] = errorCopy(status);
 
-  return (
-    <MarketingChrome>
-      <SheetGrid className="sheet-grid--apart">
-        <SheetTile span={4} tone="teal">
-          <p className="field-caption">{t("errors.technical")} / {status}</p>
-          <h1 className="font-display" style={{ fontSize: "clamp(3rem, 9vw, 7rem)", lineHeight: 0.9, margin: "18px 0 0", letterSpacing: "-0.05em" }}>
-            {status}
-          </h1>
-        </SheetTile>
-
-        <SheetTile span={3} tone="orange">
-          <h2 className="font-display" style={{ fontSize: "var(--t-h2)", margin: 0, maxWidth: "18ch" }}>
-            {t(`errors.${titleKey}`)}
-          </h2>
-          <p className="copy" style={{ marginTop: 18, maxWidth: "42ch" }}>
-            {t(`errors.${bodyKey}`)}
-          </p>
-        </SheetTile>
-
-        <SheetTile span={1} tone="ground" style={{ justifyContent: "space-between" }}>
-          <p className="font-mono" style={{ margin: 0, color: "var(--text-muted)", fontSize: 12 }}>
-            viactor
-          </p>
-          <div style={{ display: "grid", gap: 10 }}>
-            {reset && (
-              <button type="button" className="btn btn--primary" onClick={reset}>
-                {t("errors.try_again")}
-              </button>
-            )}
-            <Link to="/" className="btn btn--plain">
-              {t("errors.back_home")}
-            </Link>
-          </div>
-        </SheetTile>
-      </SheetGrid>
-    </MarketingChrome>
-  );
+  return <PortamiPage page="error">
+    <title>{t(`errors.${titleKey}`) + " · Portami"}</title>
+    <main className="work form-page">
+      <p>{status}</p>
+      <h1>{t(`errors.${titleKey}`)}</h1>
+      <p>{t(`errors.${bodyKey}`)}</p>
+      <div className="work-actions" style={{ marginTop: 24 }}>
+        {reset && <button className="browse-action" onClick={reset}>{t("errors.try_again")}</button>}
+        <Link className={reset ? "" : "browse-action"} to="/">{t("errors.back_home")}</Link>
+        <Link to="/browse">{t("browse.title")}</Link>
+      </div>
+    </main>
+  </PortamiPage>
 }

@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useTranslation } from "@/i18n/I18nContext"
 import { motion, AnimatePresence } from "framer-motion"
 
 interface CityResult {
@@ -7,11 +8,11 @@ interface CityResult {
   countryCode: string
 }
 
-async function searchCities(query: string): Promise<CityResult[]> {
+async function searchCities(query: string, signal: AbortSignal): Promise<CityResult[]> {
   if (query.length < 2) return []
   try {
     const res = await fetch(
-      `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=7&layer=city`
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=7&layer=city`, { signal }
     )
     if (!res.ok) return []
     const data = await res.json()
@@ -42,14 +43,14 @@ interface CityAutocompleteProps {
   onClear?: () => void
   placeholder?: string
   required?: boolean
-  compact?: boolean
+  initialQuery?: string
   strict?: boolean
 }
 
 export function CityAutocomplete({
-  label, value, onSelect, onChange, onClear, placeholder, required, compact, strict = true,
+  label, value, onSelect, onChange, onClear, placeholder, required, initialQuery, strict = true,
 }: CityAutocompleteProps) {
-  const [inputValue, setInputValue] = React.useState(value)
+  const [inputValue, setInputValue] = React.useState(value || initialQuery || "")
   const [results, setResults] = React.useState<CityResult[]>([])
   const [open, setOpen] = React.useState(false)
   const [loading, setLoading] = React.useState(false)
@@ -57,7 +58,8 @@ export function CityAutocomplete({
   const [confirmed, setConfirmed] = React.useState(!!value)
   const [touched, setTouched] = React.useState(false)
   const [focused, setFocused] = React.useState(false)
-  const debounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  const { t } = useTranslation()
+  const inputId = React.useId()
   const containerRef = React.useRef<HTMLDivElement>(null)
   const inputRef = React.useRef<HTMLInputElement>(null)
   const lastEmittedRef = React.useRef(value)
@@ -70,18 +72,22 @@ export function CityAutocomplete({
   }, [value])
 
   React.useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-    if (inputValue.length < 2) { setResults([]); setOpen(false); return }
-    debounceRef.current = setTimeout(async () => {
+    if (!focused || confirmed || inputValue.trim().length < 2) return
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
       setLoading(true)
-      const r = await searchCities(inputValue)
-      setResults(r)
-      setOpen(r.length > 0)
-      setActiveIndex(r.length > 0 ? 0 : -1)
+      const cities = await searchCities(inputValue.trim(), controller.signal)
+      if (controller.signal.aborted) return
+      setResults(cities)
+      setOpen(cities.length > 0)
+      setActiveIndex(strict && cities.length > 0 ? 0 : -1)
       setLoading(false)
     }, 300)
-    return () => { if (debounceRef.current) clearTimeout(debounceRef.current) }
-  }, [inputValue])
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [inputValue, focused, confirmed, strict])
 
   React.useEffect(() => {
     function onClickOutside(e: MouseEvent) {
@@ -94,6 +100,9 @@ export function CityAutocomplete({
   }, [])
 
   function handleChange(raw: string) {
+    setResults([])
+    setOpen(false)
+    setLoading(false)
     setInputValue(raw)
     setConfirmed(false)
     lastEmittedRef.current = raw
@@ -114,6 +123,8 @@ export function CityAutocomplete({
 
   function handleBlur() {
     setFocused(false)
+    setLoading(false)
+    setOpen(false)
     setTouched(true)
     if (!strict) return
     if (!confirmed) {
@@ -128,6 +139,7 @@ export function CityAutocomplete({
   }
 
   function handleClear() {
+    setLoading(false)
     setInputValue("")
     setConfirmed(false)
     lastEmittedRef.current = ""
@@ -144,7 +156,7 @@ export function CityAutocomplete({
     } else if (e.key === "ArrowUp" && open) {
       e.preventDefault(); setActiveIndex(i => Math.max(i - 1, 0))
     } else if (e.key === "Enter") {
-      e.preventDefault()
+      if (strict || (open && activeIndex >= 0)) e.preventDefault()
       if (open && activeIndex >= 0 && results[activeIndex]) {
         handleSelect(results[activeIndex])
       } else if (strict && !confirmed) {
@@ -174,7 +186,7 @@ export function CityAutocomplete({
   return (
     <div ref={containerRef} className="relative">
       {label && (
-        <label className="block font-mono text-[10px] tracking-[0.18em] mb-1.5 uppercase" style={{ color: "var(--text-muted)" }}>
+        <label htmlFor={inputId} className="block font-mono text-[10px] tracking-[0.18em] mb-1.5 uppercase" style={{ color: "var(--text-muted)" }}>
           {label}{required && <span style={{ color: "var(--destructive)" }} className="ml-1">*</span>}
         </label>
       )}
@@ -186,6 +198,7 @@ export function CityAutocomplete({
           ›
         </span>
         <input
+          id={inputId}
           ref={inputRef}
           type="text"
           value={inputValue}
@@ -223,11 +236,11 @@ export function CityAutocomplete({
         {!loading && inputValue && (
           <button
             type="button"
-            aria-label="Clear city"
-            onMouseDown={e => { e.preventDefault(); handleClear() }}
+            aria-label={t("browse.clearCity")}
+            onMouseDown={e => e.preventDefault()}
+            onClick={handleClear}
             className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 flex items-center justify-center opacity-0 group-focus-within:opacity-100 hover:opacity-100 transition-opacity"
             style={{ color: "var(--text-muted)" }}
-            tabIndex={-1}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="w-3 h-3">
               <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
@@ -238,7 +251,7 @@ export function CityAutocomplete({
 
       {isInvalid && inputValue && (
         <p className="mt-1.5 font-mono text-[10px] tracking-wider" style={{ color: "var(--destructive)" }}>
-          PICK A CITY FROM THE LIST
+          {t("browse.pick")}
         </p>
       )}
 

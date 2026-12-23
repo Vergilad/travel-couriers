@@ -1,96 +1,61 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from db import get_conn, fetchone, fetchall
-from models import ListingCreate, flexibility_window_days, date_falls_in_window, dates_overlap
+from pydantic import ValidationError
+from rate_limit import check_bucket
+from models import ListingCreate
+from availability import CURRENT_SQL, FLEX_SQL, expired, window
 from routers.auth import get_current_user
-from typing import Optional
+from typing import Annotated, Literal, Optional
 from datetime import date
 
 router = APIRouter()
 
 
-def attach_owner_profiles(listings: list[dict]) -> list[dict]:
-    if not listings:
-        return listings
-
-    owner_ids = list({
-        listing["owner_id"]
-        for listing in listings
-        if listing.get("owner_id")
-    })
-
-    if not owner_ids:
-        return listings
-
-    with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT id, display_name, avatar_url, bio, city, country,"
-            " identity_verified FROM profiles WHERE id = ANY(%s)",
-            (owner_ids,),
-        )
-        profiles = fetchall(cur)
-
-    profile_map = {
-        profile["id"]: profile
-        for profile in profiles
-    }
-
-    for listing in listings:
-        profile = profile_map.get(listing["owner_id"])
-
-        listing["owner"] = profile
-
-        if profile:
-            listing["owner_display_name"] = profile.get("display_name")
-            listing["owner_avatar_url"] = profile.get("avatar_url")
-
-    return listings
-
 @router.get("/matches")
-async def get_matches(user=Depends(get_current_user)):
+def get_matches(user=Depends(get_current_user)):
+    # Suggestions are not connections. Compare both countries and both cities
+    # literally, then overlap the trip window with the request deadline.
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT * FROM listings WHERE owner_id = %s AND status = 'open'",
+            f"SELECT l.* FROM listings l WHERE owner_id=%s AND status='open' AND NOT l.is_hidden AND {CURRENT_SQL}",
             (user.id,),
         )
-        my_listings = fetchall(cur)
-
-        if not my_listings:
+        mine = {row["id"]: row for row in fetchall(cur)}
+        if not mine:
             return []
-
-        groups = []
-        for my_listing in my_listings:
-            my_kind = my_listing.get("kind")
-
-            match_kind = "need" if my_kind == "carry" else "carry"
-
-            origin = my_listing.get("origin_city", "")
-            dest = my_listing.get("dest_city", "")
-
-            my_date_str = my_listing.get("depart_date")
-            my_date = date.fromisoformat(my_date_str) if my_date_str else None
-            my_flex = flexibility_window_days(my_listing.get("date_flexibility"))
-
-            cur.execute(
-                "SELECT * FROM listings WHERE status = 'open' AND kind = %s"
-                " AND owner_id <> %s AND origin_city ILIKE %s"
-                " AND dest_city ILIKE %s",
-                (match_kind, user.id, f"%{origin}%", f"%{dest}%"),
-            )
-            candidates = fetchall(cur)
-
-            matched = []
-            for candidate in candidates:
-                cand_date_str = candidate.get("depart_date")
-                cand_date = date.fromisoformat(cand_date_str) if cand_date_str else None
-                cand_flex = flexibility_window_days(candidate.get("date_flexibility"))
-                if dates_overlap(my_date, my_flex, cand_date, cand_flex):
-                    matched.append(candidate)
-
-            if matched:
-                matched = attach_owner_profiles(matched)
-                groups.append({"listing": my_listing, "matches": matched})
-
-        return groups
+        # Match all active routes in one round trip, regardless of the owner's post count.
+        cur.execute(
+            f"""SELECT m.id AS source_id, l.*, p.display_name AS owner_display_name
+                FROM listings m JOIN listings l ON l.kind<>m.kind AND l.owner_id<>m.owner_id
+                    AND lower(l.origin_city)=lower(m.origin_city)
+                    AND lower(l.dest_city)=lower(m.dest_city)
+                    AND lower(l.origin_country)=lower(m.origin_country)
+                    AND lower(l.dest_country)=lower(m.dest_country)
+                JOIN profiles p ON p.id=l.owner_id
+                WHERE m.owner_id=%s AND m.status='open' AND l.status='open'
+                    AND {CURRENT_SQL} AND NOT p.is_banned AND NOT l.is_hidden
+                    AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
+                      (b.blocker_id=m.owner_id AND b.blocked_id=l.owner_id)
+                      OR (b.blocker_id=l.owner_id AND b.blocked_id=m.owner_id))
+                ORDER BY l.created_at DESC""",
+            (user.id,),
+        )
+        candidates = fetchall(cur)
+    groups = {}
+    windows = {key: window(row) for key, row in mine.items()}
+    for candidate in candidates:
+        key = candidate.pop("source_id")
+        if key not in mine:
+            continue
+        row = mine[key]
+        start, end = windows[key]
+        first, last = window(candidate)
+        trip, request = (row, candidate) if row["kind"] == "carry" else (candidate, row)
+        if trip["arrive_date"] and request["arrive_date"] and trip["arrive_date"] > request["arrive_date"]:
+            continue
+        if start <= last and first <= end:
+            groups.setdefault(key, []).append(candidate)
+    return [{"listing": mine[key], "matches": matches} for key, matches in groups.items()]
 
 
 @router.get("/mine")
@@ -104,88 +69,93 @@ async def my_listings(user=Depends(get_current_user)):
 
 
 @router.get("")
-async def browse_listings(
-    kind: Optional[str] = None,
+def browse_listings(
+    kind: Optional[Literal["carry", "need"]] = None,
     origin_city: Optional[str] = None,
     dest_city: Optional[str] = None,
-    status: str = "open",
+    status: Literal["open"] = "open",
     price_min: Optional[float] = None,
     price_max: Optional[float] = None,
-    depart_from: Optional[str] = None,
-    depart_to: Optional[str] = None,
-    order_by: str = "created_at",
-    limit: int = 40,
-    offset: int = 0,
+    depart_from: Optional[date] = None,
+    depart_to: Optional[date] = None,
+    order_by: Literal["created_at", "depart_date", "price"] = "created_at",
+    limit: Annotated[int, Query(ge=1, le=100)] = 40,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ):
-    where = ["status = %s"]
-    params: list = [status]
+    """Filter before paging. Sync psycopg runs in FastAPI's worker pool."""
+    if depart_from and depart_to and depart_from > depart_to:
+        raise HTTPException(422, "Invalid date range")
+    where = [CURRENT_SQL, "NOT l.is_hidden", "l.status = %s", "p.is_banned IS NOT TRUE"]
+    params = [status]
     if kind:
-        where.append("kind = %s")
+        where.append("l.kind = %s")
         params.append(kind)
-    if origin_city:
-        where.append("origin_city ILIKE %s")
-        params.append(f"%{origin_city}%")
-    if dest_city:
-        where.append("dest_city ILIKE %s")
-        params.append(f"%{dest_city}%")
+    for column, value in (("origin_city", origin_city), ("dest_city", dest_city)):
+        if value and value.strip():
+            # Treat wildcard characters in user input as literal text.
+            term = value.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            where.append(f"l.{column} ILIKE %s ESCAPE '!'")
+            params.append(f"%{term}%")
     if price_min is not None:
-        where.append("price >= %s")
+        where.append("l.price >= %s")
         params.append(price_min)
     if price_max is not None:
-        where.append("price <= %s")
+        where.append("l.price <= %s")
         params.append(price_max)
 
-    pool_limit = min(max(limit * 5, limit + 50), 200)
-    if order_by not in {"created_at", "depart_date", "price"}:
-        order_by = "created_at"
+    # Requests created in the UI have a deadline (arrive_date) rather
+    # than a departure. A trip before that deadline can still work.
+    if depart_from:
+        where.append(f"(l.depart_date IS NULL OR l.depart_date + ({FLEX_SQL}) >= %s)")
+        params.append(depart_from)
+        where.append("(l.kind <> 'need' OR l.arrive_date IS NULL OR l.arrive_date >= %s)")
+        params.append(depart_from)
+    if depart_to:
+        where.append(f"(l.depart_date IS NULL OR l.depart_date - ({FLEX_SQL}) <= %s)")
+        params.append(depart_to)
+
+    order = {
+        "created_at": "l.created_at DESC",
+        "depart_date": "COALESCE(l.depart_date, l.arrive_date) ASC NULLS LAST, l.created_at DESC",
+        "price": "l.price ASC NULLS LAST, l.created_at DESC",
+    }[order_by]
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
-            f"SELECT * FROM listings WHERE {' AND '.join(where)}"
-            f" ORDER BY {order_by} DESC LIMIT %s",
-            (*params, pool_limit),
+            f"""SELECT l.*, p.display_name AS owner_display_name
+                FROM listings l LEFT JOIN profiles p ON p.id = l.owner_id
+                WHERE {' AND '.join(where)}
+                ORDER BY {order}, l.id
+                LIMIT %s OFFSET %s""",
+            (*params, limit, offset),
         )
-        rows = fetchall(cur)
-
-    has_date_filter = bool(depart_from or depart_to)
-    parsed_from = date.fromisoformat(depart_from) if depart_from else None
-    parsed_to = date.fromisoformat(depart_to) if depart_to else None
-
-    if has_date_filter:
-        def in_window(row: dict) -> bool:
-            raw = row.get("depart_date")
-            listing_date = date.fromisoformat(raw) if isinstance(raw, str) else raw
-            flex = flexibility_window_days(row.get("date_flexibility"))
-            return date_falls_in_window(listing_date, parsed_from, parsed_to, flex)
-
-        rows = [r for r in rows if in_window(r)]
-
-    rows.sort(key=lambda r: r.get("created_at") or "", reverse=True)
-    rows.sort(key=lambda r: 0 if r.get("depart_date") else 1)
-
-    page = rows[offset:offset + limit] if offset else rows[:limit]
-    return attach_owner_profiles(page)
+        return fetchall(cur)
 
 
 @router.get("/{listing_id}")
-async def get_listing(listing_id: str):
+def get_listing(listing_id: str):
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("SELECT * FROM listings WHERE id = %s", (listing_id,))
+        cur.execute("SELECT l.*, p.display_name AS owner_display_name, p.avatar_url AS owner_avatar_url"
+                    " FROM listings l JOIN profiles p ON p.id=l.owner_id"
+                    " WHERE l.id=%s AND NOT l.is_hidden AND NOT p.is_banned", (listing_id,))
         row = fetchone(cur)
     if not row:
         raise HTTPException(404, "Listing not found")
 
-    listing = attach_owner_profiles([row])[0]
-    return listing
+    row["owner"] = dict(id=row["owner_id"], display_name=row["owner_display_name"], avatar_url=row["owner_avatar_url"])
+    return row
 
 
 @router.post("")
 async def create_listing(body: ListingCreate, user=Depends(get_current_user)):
+    check_bucket("posts:" + user.id, 15)
     data = body.model_dump(exclude_none=True)
     data["owner_id"] = user.id
     data["status"] = "open"
     if data.get("kind") == "carry":
         data["needs_purchase"] = False
 
+    if expired(data):
+        raise HTTPException(422, "Choose a current or future date")
     data.pop("accepts_multiple", None)
 
     cols = ", ".join(data.keys())
@@ -212,10 +182,30 @@ async def update_listing(listing_id: str, body: dict, user=Depends(get_current_u
     if not updates:
         raise HTTPException(400, "No fields to update")
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("SELECT owner_id FROM listings WHERE id = %s", (listing_id,))
+        cur.execute("SELECT * FROM listings WHERE id = %s FOR UPDATE", (listing_id,))
         existing = fetchone(cur)
         if not existing or existing["owner_id"] != user.id:
             raise HTTPException(403, "Not your listing")
+        if existing["is_hidden"] or existing["status"] != "open" or ("status" in updates and updates != {"status": "cancelled"}):
+            raise HTTPException(409, "Listing unavailable")
+        if set(updates) != {"status"}:
+            if updates.get("kind", existing["kind"]) != existing["kind"]:
+                raise HTTPException(422, "Cannot change listing type")
+            try:
+                valid = ListingCreate.model_validate({**existing, **updates}).model_dump(exclude={"accepts_multiple"})
+            except ValidationError:
+                raise HTTPException(422, "Check listing details")
+            if expired(valid):
+                raise HTTPException(422, "Choose a current or future date")
+            if valid["kind"] == "carry":
+                valid["needs_purchase"] = False
+            updates = valid
+            cur.execute(
+                "SELECT 1 FROM match_confirmations m JOIN threads t ON t.id=m.thread_id"
+                " WHERE t.listing_id=%s", (listing_id,),
+            )
+            if cur.fetchone():
+                raise HTTPException(409, "Listing has an existing plan")
         assignments = ", ".join(f"{col} = %s" for col in updates)
         cur.execute(
             f"UPDATE listings SET {assignments} WHERE id = %s RETURNING *",
@@ -227,9 +217,15 @@ async def update_listing(listing_id: str, body: dict, user=Depends(get_current_u
 @router.delete("/{listing_id}")
 async def delete_listing(listing_id: str, user=Depends(get_current_user)):
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("SELECT owner_id FROM listings WHERE id = %s", (listing_id,))
+        cur.execute("SELECT * FROM listings WHERE id = %s FOR UPDATE", (listing_id,))
         existing = fetchone(cur)
         if not existing or existing["owner_id"] != user.id:
             raise HTTPException(403, "Not your listing")
+        cur.execute(
+            "SELECT 1 FROM delivery_confirmations d JOIN threads t ON t.id=d.thread_id"
+            " WHERE t.listing_id=%s AND d.received_at IS NULL", (listing_id,),
+        )
+        if cur.fetchone():
+            raise HTTPException(409, "Finish or cancel the active plan first")
         cur.execute("DELETE FROM listings WHERE id = %s", (listing_id,))
     return {"deleted": True}

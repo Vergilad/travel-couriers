@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 export type ColorMode = "light" | "dark";
 
-const STORAGE_KEY = "viactor-color-mode";
+const STORAGE_KEY = "portami-color-mode";
 
 function readStored(): ColorMode | null {
   const value = localStorage.getItem(STORAGE_KEY);

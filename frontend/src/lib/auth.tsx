@@ -1,144 +1,108 @@
-import * as React from 'react'
-import { authedFetch, loadSession, clearSession, type SessionTokens } from './session'
+import * as React from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useTranslation } from "@/i18n/I18nContext"
+import { authedFetch } from "./session"
 
-export interface AuthUser {
+interface Account {
   id: string
   email: string
-  displayName: string
-  avatarUrl?: string
-  isAdmin: boolean
+  display_name: string | null
+  avatar_url: string | null
+  is_admin: boolean
 }
+
+function asUser(account: Account) {
+  return {
+    id: account.id,
+    email: account.email,
+    displayName: account.display_name || "Traveler",
+    avatarUrl: account.avatar_url ?? undefined,
+    isAdmin: account.is_admin,
+  }
+}
+
+export type AuthUser = ReturnType<typeof asUser>
 
 interface AuthContextValue {
   user: AuthUser | null
-  session: SessionTokens | null
   loading: boolean
   unreadCount: number
   signOut: () => Promise<void>
   refreshProfile: () => Promise<void>
-  refreshSession: () => Promise<void>
+  signedIn: (account: Account) => void
 }
 
-const AuthContext = React.createContext<AuthContextValue>({
-  user: null,
-  session: null,
-  loading: false,
-  unreadCount: 0,
-  signOut: async () => {},
-  refreshProfile: async () => {},
-  refreshSession: async () => {},
-})
-
-function emailUsername(email: string): string {
-  const at = email.indexOf('@')
-  return at > 0 ? email.slice(0, at) : email
-}
-
-function toAuthUser(id: string, email: string, profile?: Record<string, unknown> | null, isAdmin = false): AuthUser {
-  return {
-    id,
-    email,
-    displayName:
-      (profile?.display_name as string) ??
-      emailUsername(email) ??
-      'Traveler',
-    avatarUrl: (profile?.avatar_url as string) ?? undefined,
-    isAdmin,
-  }
-}
-
-// Unread badge polls the thread list (each thread carries unread_count).
-// Replaces the Supabase Realtime subscription removed with the backend move.
-const UNREAD_POLL_MS = 15_000
+const AuthContext = React.createContext<AuthContextValue | null>(null)
+const accountKey = ["auth-user"]
+// A session cookie is shared by tabs. Never keep showing a previous account's data.
+const accountChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("portami-auth") : null
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = React.useState<SessionTokens | null>(() => loadSession())
-  const [user, setUser] = React.useState<AuthUser | null>(null)
-  const [loading, setLoading] = React.useState(true)
-  const [unreadCount, setUnreadCount] = React.useState(0)
+  const client = useQueryClient()
+  const { t } = useTranslation()
+  const { data: user = null, isPending, refetch } = useQuery({
+    queryKey: accountKey,
+    queryFn: async () => {
+      const res = await authedFetch("/api/auth/me")
+      if (res.status === 401) return null
+      if (!res.ok) throw new Error("Account unavailable")
+      return asUser(await res.json())
+    },
+    retry: false,
+  })
 
-  const loadProfile = React.useCallback(async () => {
-    const res = await authedFetch('/api/profiles/me')
-    if (!res.ok) return
-    const profile = await res.json()
-    const me = await authedFetch('/api/auth/me')
-    if (!me.ok) return
-    const { id, email, is_admin } = await me.json()
-    setUser(toAuthUser(id, email, profile, !!is_admin))
-  }, [])
-
-  const loadUnread = React.useCallback(async () => {
-    try {
-      const res = await authedFetch('/api/threads')
-      if (!res.ok) return
-      const threads = await res.json()
-      setUnreadCount(
-        (threads as Array<{ unread_count?: number }>).reduce(
-          (sum, t) => sum + (t.unread_count ?? 0),
-          0
-        )
-      )
-    } catch {
-      // Badge is best-effort; the inbox itself shows per-thread counts.
-    }
-  }, [])
-
-  const reload = React.useCallback(async () => {
-    const me = await authedFetch('/api/auth/me').catch(() => null)
-    if (!me) return // unreachable: keep the session, retry on next mount
-    if (me.status === 401) {
-      // Truly signed out (refresh dead): let go.
-      clearSession()
-      setSession(null)
-      setUser(null)
-      setUnreadCount(0)
-      return
-    }
-    if (!me.ok) return // other errors: keep the session
-    setSession(loadSession())
-    await Promise.all([loadProfile(), loadUnread()])
-  }, [loadProfile, loadUnread])
-
-  const refreshProfile = React.useCallback(async () => {
-    await loadProfile()
-  }, [loadProfile])
-
-  // Restore session on mount (authedFetch refreshes the token if needed).
   React.useEffect(() => {
-    if (!loadSession()) {
-      setLoading(false)
-      return
+    function expire() {
+      if (client.getQueryData(accountKey)) {
+        client.clear()
+        client.setQueryData(accountKey, null)
+        window.location.reload()
+      }
     }
-    reload().finally(() => setLoading(false))
-  }, [reload])
-
-  // Poll the unread badge while signed in.
-  React.useEffect(() => {
-    if (!user) return
-    const id = setInterval(loadUnread, UNREAD_POLL_MS)
-    return () => clearInterval(id)
-  }, [user, loadUnread])
-
-  const signOut = async () => {
-    const current = loadSession()
-    if (current) {
-      await authedFetch('/api/auth/signout', {
-        method: 'POST',
-        body: JSON.stringify({ refresh_token: current.refresh_token }),
-      }).catch(() => {})
+    const sync = () => window.location.reload()
+    accountChannel?.addEventListener("message", sync)
+    window.addEventListener("portami:expired", expire)
+    return () => {
+      accountChannel?.removeEventListener("message", sync)
+      window.removeEventListener("portami:expired", expire)
     }
-    clearSession()
-    window.location.href = '/'
+  }, [client])
+
+  const { data: unreadCount = 0 } = useQuery({
+    queryKey: ["unread", user?.id],
+    enabled: !!user,
+    refetchInterval: 15_000,
+    queryFn: async () => {
+      const res = await authedFetch("/api/threads/unread/count")
+      if (!res.ok) throw new Error("Unread count unavailable")
+      return (await res.json()).unread_count as number
+    },
+  })
+
+  async function signOut() {
+    const res = await authedFetch("/api/auth/signout", { method: "POST" }).catch(() => null)
+    if (!res?.ok) return window.alert(t("auth.logout_failed"))
+    accountChannel?.postMessage("signed-out")
+    window.location.assign("/")
   }
 
-  const value = React.useMemo(
-    () => ({ user, session, loading, unreadCount, signOut, refreshProfile, refreshSession: reload }),
-    [user, session, loading, unreadCount, refreshProfile, reload]
-  )
+  async function refreshProfile() {
+    await refetch()
+    await client.invalidateQueries({ queryKey: ["profile", user?.id] })
+  }
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  function signedIn(account: Account) {
+    accountChannel?.postMessage("signed-in")
+    client.setQueryData(accountKey, asUser(account))
+  }
+
+  return <AuthContext.Provider value={{ user, loading: isPending, unreadCount, signOut, refreshProfile, signedIn }}>
+    {children}
+  </AuthContext.Provider>
 }
 
 export function useAuth() {
-  return React.useContext(AuthContext)
+  const context = React.useContext(AuthContext)
+  if (!context) throw new Error("Missing AuthProvider")
+  return context
 }

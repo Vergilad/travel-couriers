@@ -1,31 +1,41 @@
-node_modules/
-frontend/node_modules/
-backend/node_modules/
-backend/venv/
-backend/__pycache__/
-*.pyc
+# Local environments, secrets and user data
 .env
-.env.local
+.env.*
+!.env.example
+*.local
+backend/data/
+*.dump
+*.pem
+*.key
+*.log
+
+# Build and editor output
+node_modules/
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.tsbuildinfo
 dist/
 build/
 .DS_Store
-backend/venv/
-frontend/.env
+.vscode/
+.idea/
+.pytest_cache/
+coverage/
 
-# Vendored agent skills (machine-local)
-SKILLS/
-
-
-# Vendored MCP servers (machine-local)
-MCP/
-
-# AI session working files (machine-local: agent prompts, handoffs, specs)
-SYSTEM_PROMPT.md
-docs/
-
-# Personal backend reference (machine-local, never commit)
-BACKEND_GUIDE.md
-
-# Agent harness config + restyle reference (machine-local, never commit)
-opencode.json
+# Private notes, previews, local tooling and design references
+/.agents/
+/.codex/
+/.impeccable/
+/design/
+/docs/
+/SKILLS/
+/MCP/
+/PORTAMI-HANDOFF.md
+/PRODUCT.md
+/DESIGN.md
+/SYSTEM_PROMPT.md
+/BACKEND_GUIDE.md
+/opencode.json
 frontend/src/pages/VMerge.tsx.later-for-restyle

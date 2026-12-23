@@ -42,7 +42,7 @@ function Invoke-Psql([string]$Sql) {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        $out = $Sql | docker exec -i $Container psql -U peregri -d peregri -v ON_ERROR_STOP=1 -t -A 2>&1
+        $out = $Sql | docker exec -i -e PGPASSWORD $Container psql -U $dbUser -d $dbName -v ON_ERROR_STOP=1 -t -A 2>&1
     } finally {
         $ErrorActionPreference = $prev
     }
@@ -51,7 +51,10 @@ function Invoke-Psql([string]$Sql) {
 }
 
 # 0. Check container is reachable
-$null = docker exec $Container pg_isready -U peregri -d peregri 2>&1
+$dbUser = docker exec $Container printenv POSTGRES_USER
+$dbName = docker exec $Container printenv POSTGRES_DB
+if ($LASTEXITCODE -ne 0 -or -not $dbName -or -not $dbUser) { throw "Database settings unavailable" }
+$null = docker exec $Container pg_isready -U $dbUser -d $dbName 2>&1
 if ($LASTEXITCODE -ne 0) {
     throw "Container '$Container' not reachable. Is the stack up? (docker ps)"
 }
@@ -108,7 +111,7 @@ foreach ($f in $files) {
     $prevPref = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        $result = $sql | docker exec -i $Container psql -U peregri -d peregri -v ON_ERROR_STOP=1 2>&1
+        $result = $sql | docker exec -i -e PGPASSWORD $Container psql -U $dbUser -d $dbName -v ON_ERROR_STOP=1 2>&1
     } finally {
         $ErrorActionPreference = $prevPref
     }

@@ -1,4 +1,4 @@
--- Peregri canonical schema — self-hosted Postgres, no Supabase.
+-- Portami canonical schema for PostgreSQL.
 --
 -- Fresh build: load into an empty database and you are done.
 --   psql "$DATABASE_URL" -f db/schema.sql
@@ -42,9 +42,7 @@ CREATE TABLE profiles (
     city                TEXT,
     country             TEXT,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    is_banned           BOOLEAN NOT NULL DEFAULT FALSE,
-    identity_verified   BOOLEAN NOT NULL DEFAULT FALSE,
-    verification_method TEXT
+    is_banned           BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE TABLE user_roles (
@@ -54,6 +52,7 @@ CREATE TABLE user_roles (
 );
 
 CREATE TABLE listings (
+    is_hidden BOOLEAN NOT NULL DEFAULT FALSE,
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     owner_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     kind             TEXT NOT NULL CHECK (kind IN ('carry', 'need')),
@@ -118,7 +117,7 @@ CREATE TABLE delivery_confirmations (
     recipient_id  UUID REFERENCES users(id),
     handed_over_at TIMESTAMPTZ,
     received_at    TIMESTAMPTZ,
-    -- Handover code (MVP, pre-Yookassa): minted at both-confirm, shown to
+    -- Handover code (MVP, pre-Yookassa): minted at handoff, shown to
     -- the needer only, entered by the courier as the binding completion
     -- event. Plaintext by choice, single use, cleared on completion.
     handover_code  TEXT,
@@ -175,6 +174,7 @@ CREATE TABLE reviews (
 CREATE INDEX reviews_reviewee_idx ON reviews (reviewee_id);
 
 CREATE TABLE reports (
+    target_thread_id UUID REFERENCES threads(id) ON DELETE SET NULL,
     id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     reporter_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     target_user_id    UUID REFERENCES users(id) ON DELETE SET NULL,
@@ -186,22 +186,6 @@ CREATE TABLE reports (
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE verification_requests (
-    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    method           TEXT NOT NULL DEFAULT 'manual' CHECK (method = 'manual'),
-    status           TEXT NOT NULL DEFAULT 'pending'
-                     CHECK (status IN ('pending', 'approved', 'rejected')),
-    verified_name    TEXT,
-    rejection_reason TEXT,
-    submitted_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    reviewed_at      TIMESTAMPTZ,
-    reviewed_by      UUID REFERENCES users(id) ON DELETE SET NULL,
-    id_photo_sha256  TEXT
-);
-CREATE INDEX verification_requests_user_idx
-    ON verification_requests (user_id, submitted_at DESC);
-
 CREATE TABLE notification_log (
     id       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id  UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -209,3 +193,13 @@ CREATE TABLE notification_log (
     payload  JSONB,
     sent_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS user_blocks (
+    blocker_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    blocked_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (blocker_id, blocked_id),
+    CHECK (blocker_id <> blocked_id)
+);
+CREATE INDEX IF NOT EXISTS blocks_target_idx ON user_blocks (blocked_id);
+CREATE INDEX IF NOT EXISTS reports_queue_idx ON reports (status, created_at);

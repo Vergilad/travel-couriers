@@ -1,0 +1,19 @@
+.report-trigger { min-height: 44px; font-weight: 650; color: var(--text-muted); }
+.chat-room .report-trigger { margin-left: auto; min-width: 44px; display: grid; place-items: center; }
+.report-trigger:hover { color: var(--accent); }
+.work.report-dialog { width: min(480px, 100% - 28px); margin: auto; min-height: 0; max-height: 90dvh; padding: clamp(16px, 5vw, 28px); border-radius: 20px; background: var(--ground); color: var(--text); }
+.report-dialog::backdrop { background: #14101499; }
+.report-dialog .work-head { flex-wrap: nowrap; }
+.report-dialog .work-head button { min-width: 40px; min-height: 40px; display: grid; place-items: center; }
+.report-dialog form { gap: 14px; margin-top: 18px; }
+.work.report-dialog textarea { field-sizing: fixed; }
+.report-dialog form[hidden] { display: none; }
+.report-dialog [role=status], .report-dialog [role=alert] { margin-top: 12px; color: var(--accent); font-weight: 700; }
+.report-block { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; font-size: 15px; }
+.report-block button { min-height: 44px; }
+.mod-case { border-bottom: 1px solid var(--line); padding: 24px 0; }
+.mod-case h2 { margin: 6px 0; }
+.mod-case .work-actions { margin-top: 12px; gap: 16px; }
+.mod-case button { min-height: 44px; }
+.mod-case button:hover { text-decoration: underline; }
+.mod-case blockquote { margin-top: 12px; white-space: pre-wrap; }

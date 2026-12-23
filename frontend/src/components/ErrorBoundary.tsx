@@ -1,33 +1,18 @@
 import * as React from "react"
 import { useTranslation } from "@/i18n/I18nContext"
 
-/** Viactor crash page: sharp manifest box, two ways out. */
 function Fallback({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation()
-  return (
-    <div className="manifest">
-      <section className="manifest-field" style={{ textAlign: "left" }}>
-        <h2 className="field-caption" style={{ margin: 0, color: "var(--destructive)" }}>
-          {t("error_boundary.title")}
-        </h2>
-        <p className="copy ink-dim" style={{ marginTop: 12, maxWidth: "62ch" }}>
-          {t("error_boundary.message")}
-        </p>
-        <div style={{ display: "flex", gap: 12, marginTop: 20, flexWrap: "wrap" }}>
-          <button type="button" onClick={onRetry} className="btn btn--plain press">
-            {t("error_boundary.retry")}
-          </button>
-          <button
-            type="button"
-            onClick={() => { window.location.href = "/browse" }}
-            className="btn btn--primary press"
-          >
-            {t("error_boundary.browse")}
-          </button>
-        </div>
-      </section>
-    </div>
-  )
+  return <div className="portami">
+    <main className="work form-page">
+      <h1>{t("errors.500_title")}</h1>
+      <p>{t("errors.500_body")}</p>
+      <div className="work-actions" style={{ marginTop: 20 }}>
+        <button type="button" onClick={onRetry} className="browse-action">{t("errors.try_again")}</button>
+        <a href="/browse">{t("browse.title")}</a>
+      </div>
+    </main>
+  </div>
 }
 
 interface BoundaryState {
@@ -51,7 +36,7 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: unknown): void {
-    console.error("Viactor render crash:", error)
+    console.error("Portami render crash:", error)
   }
 
   render(): React.ReactNode {

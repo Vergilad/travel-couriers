@@ -1,0 +1,104 @@
+.home-intro {
+  display: grid;
+  grid-template-columns: 54% 46%;
+  grid-template-rows: auto auto;
+  align-items: end;
+  row-gap: 20px;
+  padding: 16px 0 32px;
+}
+.home-intro h1, .guide-lead h1 {
+  font: 800 4rem/1.19 var(--display);
+  letter-spacing: -.04em;
+}
+.home-intro h1 { align-self: end; }
+.home-intro p, .guide-lead p {
+  align-self: start;
+  max-width: 40ch;
+  color: var(--text-muted);
+  font-size: 20px;
+  line-height: 1.5;
+}
+.home-art { position: relative; grid-area: 1 / 2 / 3 / 3; width: min(100%,426px); justify-self: center; align-self: center; }
+.home-art img, .home-art svg { width: 100%; height: auto; }
+.home-art svg { position: absolute; inset: 0; fill: #632f1d; }
+.home-art img { position: relative; }
+.home-art path:first-child { opacity: .32; filter: blur(5.6px); }
+.home-art path:last-child { opacity: .53; filter: blur(2.7px); }
+.portami[data-mode=dark] .home-art svg { fill: #090509; }
+.portami[data-mode=dark] .home-art path:first-child { opacity: .56; }
+.portami[data-mode=dark] .home-art path:last-child { opacity: .84; }
+.portami[lang=ru] .home-intro h1 { font-size: 3.45rem; }
+.home-trips { padding: 54px 0 68px; }
+.home-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+.home-trips .home-row { margin-bottom: 32px; }
+.home-trips h2, .home-how h2, .home-safe h2, .guide-layout h2 {
+  font: 800 2.125rem/1.23 var(--display); letter-spacing: -.035em;
+}
+.home-trips > p { padding-bottom: 30px; }
+.home-how { background: var(--surface-raised); padding: 92px 0 62px; }
+.home-how .route-wrap { display: grid; grid-template-columns: 42% 49%; align-items: center; justify-content: space-between; gap: 48px 6%; }
+.home-how h2 { font-size: 3rem; margin-bottom: 42px; }
+.home-how nav { display: grid; gap: 28px; }
+.home-how nav button { display: flex; gap: 20px; align-items: start; text-align: left; }
+.home-how nav button > span:first-child {
+  display: grid; place-items: center; width: 46px; height: 46px; flex: none;
+  border-radius: 50%; color: var(--text-muted); border: 1px solid var(--line);
+}
+.home-how nav button[aria-current] > span:first-child { background: var(--accent); color: var(--on-fill); border-color: var(--accent); }
+.home-how nav strong { display: block; font-size: 21px; font-weight: 700; letter-spacing: -.02em; }
+.home-how nav button:hover strong { color: var(--accent); }
+.home-how nav small { display: block; font-size: 17px; color: var(--text-muted); margin-top: 4px; }
+.home-how .route-wrap > p { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; grid-column: 1/-1; font-size: 18px; }
+.home-how .portami-link { display: inline-flex; align-items: center; }
+.home-safe { padding: 80px 0 12px; text-align: center; }
+.home-safe > svg { color: var(--accent); margin: 0 auto 20px; }
+.home-safe p { color: var(--text-muted); margin: 18px auto; max-width: 52ch; font-size: 19px; }
+.guide-lead { position: relative; padding: 42px 34% 28px 0; }
+.guide-lead h1 { margin: 30px 0 20px; }
+.guide-lead img { position: absolute; width: 27%; right: 3%; top: 54%; transform: translateY(-50%); }
+.guide-layout { display: grid; grid-template-columns: 28% 1fr; gap: 7%; margin-top: 64px; }
+.guide-layout nav { display: grid; gap: 16px; align-self: start; position: sticky; top: 32px; font-weight: 650; }
+.guide-layout nav a:is(:hover, [aria-current]) { color: var(--accent); }
+.guide-layout section { margin-bottom: 40px; scroll-margin-top: 32px; }
+.guide-layout h2 { font-size: 28px; }
+.guide-layout p { font-size: 18px; line-height: 1.65; color: var(--text-muted); margin-top: 14px; max-width: 66ch; }
+@media (max-width: 1130px) {
+  .home-intro h1, .guide-lead h1 { font-size: 3.4rem; }
+  .portami[lang=ru] .home-intro h1 { font-size: 2.6rem; }
+  .home-intro p { font-size: 18px; }
+  .home-how h2 { font-size: 2.5rem; }
+}
+@media (max-width: 800px) {
+  .home-intro { grid-template-columns: 58% 42%; padding: 28px 0; row-gap: 16px; align-items: center; }
+  .home-intro h1 { align-self: center; font-size: 1.875rem; }
+  .portami[lang=ru] .home-intro h1 { font-size: 1.65rem; }
+  .home-intro p { grid-column: 1/-1; font-size: 16px; }
+  .home-art { grid-area: 1 / 2; }
+  .home-art path:first-child { filter: blur(3px); }
+  .home-art path:last-child { filter: blur(1.5px); }
+  .home-trips { padding: 38px 0 44px; }
+  .home-trips .home-row { margin-bottom: 22px; gap: 10px; }
+  .home-trips h2, .home-safe h2, .guide-layout h2 { font-size: 24px; }
+  .home-trips .home-row a { font-size: 15px; }
+  .portami-link svg { margin-inline: 2px; }
+  .home-how { padding: 48px 0; }
+  .home-how .route-wrap { grid-template-columns: minmax(0, 1fr); gap: 30px; }
+  .home-how h2 { font-size: 32px; margin-bottom: 26px; }
+  .home-how nav { gap: 18px; }
+  .home-how nav button { gap: 14px; }
+  .home-how nav small, .home-how .route-wrap > p { font-size: 16px; }
+  .home-how nav strong { font-size: 18px; }
+  .home-safe { padding-top: 50px; }
+  .home-safe p, .guide-lead p, .guide-layout p { font-size: 17px; }
+  .guide-lead { padding: 26px 0 0; }
+  .guide-lead h1 { font-size: 32px; margin: 26px 0; }
+  .guide-lead img { width: min(30%, 112px); right: 0; top: 56px; transform: none; }
+  .guide-layout { grid-template-columns: 1fr; gap: 36px; margin-top: 36px; }
+  .guide-layout nav { position: static; display: flex; flex-wrap: wrap; gap: 14px 20px; }
+}
+@media (max-width: 370px) {
+  .home-intro h1 { font-size: 1.6rem; }
+  .portami[lang=ru] .home-intro h1 { font-size: 1.45rem; }
+  .guide-lead h1 { font-size: 26px; }
+  .home-trips h2 { font-size: 21px; }
+}

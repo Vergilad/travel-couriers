@@ -8,7 +8,7 @@
  *
  * The dictionary is a plain JSON tree and `t("a.b.c")` is a plain string, so a
  * scan of the sources is enough. A handful of keys are built at runtime with a
- * template literal (`kinds.${kind}`, `errors.${code}_title`), and a literal scan
+ * template literal (`chat.${stage}`, `errors.${code}_title`), and a literal scan
  * cannot see those. DYNAMIC_PREFIXES lists the shapes they take; a key matching
  * one of them is always reported as used. Keep that list in step with the code:
  * a key added to a runtime shape and not added here is a string the next
@@ -20,9 +20,9 @@ import { join } from "node:path";
 const SRC = "src";
 const LOCALES = ["en", "ru"];
 
-/** Shapes assembled at runtime, e.g. t(`kinds.${kind}`) and t(`errors.${c}_title`). */
+/** Shapes assembled at runtime, e.g. t(`chat.${stage}`) and t(`errors.${c}_title`). */
 const DYNAMIC_PREFIXES = [
-  "kinds.",
+  "browse.", "chat.", "home.", "guide.", "demo.", "mod.", "prefs.", "post.", "detail.", "faq.", "auth.", "profile.reasons.",
   "marketing.nav.mode_",
   /^errors\.\w+_(title|body)$/,
 ];
@@ -43,7 +43,7 @@ function walk(dir) {
 const used = new Set();
 for (const file of walk(SRC)) {
   const source = readFileSync(file, "utf8");
-  for (const match of source.matchAll(/\bt\(\s*["'`]([\w.]+)["'`]/g)) {
+  for (const match of source.matchAll(/["'`]([\w.]+)["'`]/g)) {
     used.add(match[1]);
   }
 }

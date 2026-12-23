@@ -2,7 +2,7 @@ import logging
 from functools import wraps
 from fastapi import HTTPException
 
-log = logging.getLogger("peregri")
+log = logging.getLogger("portami")
 
 
 def public_error(action: str, e: Exception) -> HTTPException:

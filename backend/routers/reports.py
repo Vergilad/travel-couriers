@@ -1,101 +1,100 @@
 from fastapi import APIRouter, Depends, HTTPException
-from typing import Optional
 from db import get_conn, fetchone, fetchall
-from error_handlers import handle_db_errors
 from models import ReportCreate, ReportStatusUpdate
+from rate_limit import check_bucket
 from routers.auth import get_current_user, require_admin
 
 router = APIRouter()
 
-REPORT_FIELDS = (
-    "id, reporter_id, target_user_id, target_listing_id,"
-    " reason, details, status, created_at"
-)
-REPORT_STATUSES = ("open", "reviewed", "dismissed")
+
+@router.get("/blocks")
+def blocks(user=Depends(get_current_user)):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT blocked_id FROM user_blocks WHERE blocker_id=%s", (user.id,))
+        return [str(row["blocked_id"]) for row in cur.fetchall()]
+
+
+@router.put("/blocks/{target}")
+def block(target: str, user=Depends(get_current_user)):
+    check_bucket("block:" + user.id, 60)
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT id FROM profiles WHERE id=%s AND id<>%s", (target, user.id))
+        if not cur.fetchone():
+            raise HTTPException(400, "Invalid target")
+        cur.execute("INSERT INTO user_blocks(blocker_id,blocked_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                    (user.id, target))
+    return {"ok": True}
+
+
+@router.delete("/blocks/{target}")
+def unblock(target: str, user=Depends(get_current_user)):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("DELETE FROM user_blocks WHERE blocker_id=%s AND blocked_id=%s", (user.id, target))
+    return {"ok": True}
 
 
 @router.post("")
-@handle_db_errors("create report")
-async def create_report(body: ReportCreate, user=Depends(get_current_user)):
+def create_report(body: ReportCreate, user=Depends(get_current_user)):
+    check_bucket("report:" + user.id, 10)
+    target = body.target_user_id
     with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT id FROM profiles WHERE id=%s AND id<>%s", (target, user.id))
+        if not cur.fetchone() or not body.reason.strip():
+            raise HTTPException(400, "Invalid report")
+        if body.target_thread_id:
+            cur.execute("SELECT 1 FROM thread_participants a JOIN thread_participants b ON a.thread_id=b.thread_id"
+                        " WHERE a.user_id=%s AND b.user_id=%s AND a.thread_id=%s",
+                        (user.id, target, body.target_thread_id))
+            if not cur.fetchone() or body.target_listing_id:
+                raise HTTPException(403, "Invalid conversation")
+        if body.target_listing_id:
+            cur.execute("SELECT 1 FROM listings WHERE id=%s AND owner_id=%s", (body.target_listing_id, target))
+            if not cur.fetchone():
+                raise HTTPException(400, "Invalid listing")
         cur.execute(
-            "INSERT INTO reports (reporter_id, target_user_id,"
-            " target_listing_id, reason, details, status)"
-            " VALUES (%s, %s, %s, %s, %s, 'open') RETURNING *",
-            (
-                user.id, body.target_user_id, body.target_listing_id,
-                body.reason, body.details,
-            ),
+            "INSERT INTO reports (reporter_id,target_user_id,target_listing_id,target_thread_id,reason,details)"
+            " VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",
+            (user.id, target, body.target_listing_id, body.target_thread_id, body.reason.strip(), body.details.strip()),
         )
         return fetchone(cur)
 
 
 @router.get("")
-@handle_db_errors("fetch reports")
-async def list_reports(
-    status: Optional[str] = None, user=Depends(require_admin),
-):
-    if status is not None and status not in REPORT_STATUSES:
-        raise HTTPException(400, "Unknown status filter")
+def list_reports(user=Depends(require_admin)):
     with get_conn() as conn, conn.cursor() as cur:
-        if status:
-            cur.execute(
-                f"SELECT {REPORT_FIELDS} FROM reports WHERE status = %s"
-                " ORDER BY created_at DESC",
-                (status,),
-            )
-        else:
-            cur.execute(
-                f"SELECT {REPORT_FIELDS} FROM reports"
-                " ORDER BY created_at DESC",
-            )
-        rows = fetchall(cur)
-        if not rows:
-            return []
-
-        ids = {r["reporter_id"] for r in rows}
-        ids |= {r["target_user_id"] for r in rows if r.get("target_user_id")}
-        names: dict[str, str] = {}
-        if ids:
-            cur.execute(
-                "SELECT id, display_name FROM profiles WHERE id = ANY(%s)",
-                (list(ids),),
-            )
-            for p in fetchall(cur):
-                names[p["id"]] = p.get("display_name") or "Traveler"
-
-        listing_ids = [r["target_listing_id"] for r in rows if r.get("target_listing_id")]
-        titles: dict[str, str] = {}
-        if listing_ids:
-            cur.execute(
-                "SELECT id, title FROM listings WHERE id = ANY(%s)",
-                (listing_ids,),
-            )
-            for row in fetchall(cur):
-                titles[row["id"]] = row.get("title") or "Untitled"
-
-        return [
-            {
-                **r,
-                "reporter_name": names.get(r["reporter_id"], "Traveler"),
-                "target_name": names.get(r["target_user_id"], None) if r.get("target_user_id") else None,
-                "listing_title": titles.get(r["target_listing_id"], None) if r.get("target_listing_id") else None,
-            }
-            for r in rows
-        ]
+        cur.execute("""
+            SELECT r.*, a.display_name AS reporter_name, b.display_name AS target_name,
+                   b.is_banned, l.title AS listing_title, l.is_hidden
+            FROM reports r LEFT JOIN profiles a ON a.id=r.reporter_id
+            LEFT JOIN profiles b ON b.id=r.target_user_id
+            LEFT JOIN listings l ON l.id=r.target_listing_id
+            ORDER BY r.created_at DESC
+        """)
+        return fetchall(cur)
 
 
 @router.patch("/{report_id}")
-@handle_db_errors("triage report")
-async def triage_report(
-    report_id: str, body: ReportStatusUpdate, user=Depends(require_admin),
-):
+def triage_report(report_id: str, body: ReportStatusUpdate, user=Depends(require_admin)):
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            "UPDATE reports SET status = %s WHERE id = %s RETURNING *",
-            (body.status, report_id),
-        )
-        row = fetchone(cur)
-    if not row:
-        raise HTTPException(404, "Report not found")
-    return row
+        cur.execute("SELECT * FROM reports WHERE id=%s FOR UPDATE", (report_id,))
+        report = fetchone(cur)
+        if not report:
+            raise HTTPException(404, "Report not found")
+        target = report["target_user_id"]
+        if body.action in ("hide", "restore"):
+            cur.execute("UPDATE listings SET is_hidden=%s WHERE id=%s AND owner_id=%s RETURNING id",
+                        (body.action == "hide", report["target_listing_id"], target))
+            if not cur.fetchone():
+                raise HTTPException(409, "Listing unavailable")
+        elif body.action in ("suspend", "reinstate"):
+            cur.execute("SELECT id FROM users WHERE id=%s AND id<>%s AND NOT EXISTS"
+                        " (SELECT 1 FROM user_roles WHERE user_id=%s AND role='admin') FOR UPDATE",
+                        (target, user.id, target))
+            if not cur.fetchone():
+                raise HTTPException(403, "Account protected")
+            cur.execute("UPDATE profiles SET is_banned=%s WHERE id=%s", (body.action == "suspend", target))
+            if body.action == "suspend":
+                cur.execute("DELETE FROM refresh_tokens WHERE user_id=%s", (target,))
+        cur.execute("UPDATE reports SET status=%s WHERE id=%s RETURNING id",
+                    ("reviewed" if body.action else body.status, report_id))
+        return fetchone(cur)

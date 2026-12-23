@@ -1,0 +1,49 @@
+.route-title, .route-empty h2 {
+  font: 800 3rem/1.18 var(--display);
+  letter-spacing: -.035em;
+}
+.route-title { padding: 48px 0 36px; }
+.route-tools, .route-status, .route-tools > div, .route-pages, .route-sort {
+  display: flex;
+  align-items: center;
+}
+.route-tools, .route-status { justify-content: space-between; }
+.route-tools { padding-top: 36px; gap: 12px; }
+.route-tools > div { gap: 36px; }
+.route-tools button {
+  font-size: 19px; font-weight: 700; padding: 18px 0;
+  color: var(--text-muted); border-bottom: 3px solid transparent;
+}
+.route-tools button[aria-pressed=true], .route-tools button:hover { color: var(--accent); }
+.route-tools button[aria-pressed=true] { border-color: currentColor; }
+.route-tools button span { margin-left: 10px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.route-sort { gap: 10px; color: var(--text-muted); position: relative; }
+.route-sort select { background: var(--ground); padding: 12px 0; font-size: 15px; }
+.route-status:not(.sr-only) { padding: 22px 0; color: var(--text-muted); font-size: 15px; border-top: 1px solid var(--line); }
+.route-status a, .route-pages a { font-weight: 700; }
+.route-status + .route-note { margin: 0 0 18px; }
+.route-empty { padding: 40px 0 52px; }
+.route-empty h2 { font-size: 26px; margin-bottom: 12px; }
+.route-pages { justify-content: center; gap: 20px; padding: 28px 0; border-top: 1px solid var(--line); }
+@media (max-width: 800px) {
+  .route-title { font-size: 32px; padding: 30px 0 26px; }
+  .route-tools { padding-top: 24px; gap: 4px; }
+  .route-tools > div { gap: 22px; }
+  .route-tools button { font-size: 16px; }
+  .route-tools button span { font-size: 14px; margin-left: 6px; }
+  .route-status:not(.sr-only) { padding: 18px 0; font-size: 14px; }
+}
+@media (max-width: 530px) {
+  .route-sort { min-width: 36px; height: 44px; justify-content: center; }
+  .route-sort select { opacity: 0; position: absolute; width: 100%; height: 100%; }
+  .route-sort:focus-within { outline: 2px solid var(--accent); }
+  .route-tools > div { gap: 16px; }
+  .portami[lang=ru] .route-tools > div { gap: 12px; }
+  .portami[lang=ru] .route-tools button { font-size: 15px; }
+}
+@media (max-width: 375px) {
+  .route-tools button span { display: none; }
+  .route-tools > div { gap: 12px; }
+  .portami[lang=ru] .route-tools button { font-size: 14px; }
+  .route-title { font-size: 29px; }
+}

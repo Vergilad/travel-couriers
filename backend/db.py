@@ -1,10 +1,13 @@
 from psycopg_pool import ConnectionPool
 from psycopg.rows import dict_row
+from dotenv import load_dotenv
 from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 import os
 
+# Local runs import db through the routers before main initializes the app.
+load_dotenv()
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
 pool: ConnectionPool | None = None
@@ -12,6 +15,7 @@ pool: ConnectionPool | None = None
 if DATABASE_URL:
     pool = ConnectionPool(
         DATABASE_URL,
+        open=True,
         min_size=1,
         max_size=10,
         kwargs={"row_factory": dict_row},
